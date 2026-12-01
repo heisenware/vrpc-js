@@ -284,7 +284,7 @@ describe('vrpc-client', () => {
             'onCheckCallbackIdentity',
             'circularJson',
             // an EventEmitter publishes subscribing, withdrawing and once,
-            // never emit or Node's internals (#1837)
+            // never emit or Node's internals
             'addListener',
             'on',
             'once',
@@ -298,7 +298,7 @@ describe('vrpc-client', () => {
             'staticResolvePromise',
             'staticRejectPromise',
             'staticCallback',
-            // EventEmitter's own statics are no longer published (#1837)
+            // EventEmitter's own statics are no longer published
             '__createIsolated__',
             '__createShared__',
             '__callAll__',
@@ -492,7 +492,7 @@ describe('vrpc-client', () => {
             'onCheckCallbackIdentity',
             'circularJson',
             // an EventEmitter publishes subscribing, withdrawing and once,
-            // never emit or Node's internals (#1837)
+            // never emit or Node's internals
             'addListener',
             'on',
             'once',
@@ -506,7 +506,7 @@ describe('vrpc-client', () => {
             'staticResolvePromise',
             'staticRejectPromise',
             'staticCallback',
-            // EventEmitter's own statics are no longer published (#1837)
+            // EventEmitter's own statics are no longer published
             '__createIsolated__',
             '__createShared__',
             '__callAll__',
@@ -679,7 +679,7 @@ describe('vrpc-client', () => {
         // the subscription may have been dropped when the instance's agent
         // went away, or the listener was never registered: nothing of ours
         // to remove, so nothing travels - the agent would only have been
-        // handed a null listener (#1516 of heisenware-cloud)
+        // handed a null listener
         const stranger = sinon.spy()
         const publishSpy = sinon.spy(client, '_mqttPublish')
         try {
@@ -705,7 +705,7 @@ describe('vrpc-client', () => {
         assert.strictEqual(fooSpy.callCount, 1)
         assert(fooSpy.calledWith('new'))
 
-        // one registration per function and arguments (#1837): other
+        // one registration per function and arguments (protocol 4): other
         // contracts join it, the class is not called again - it greets
         // only the subscriber present at its one call
         await agent1Foo1.onCheckCallbackIdentity({
@@ -1015,7 +1015,7 @@ describe('vrpc-client', () => {
         assert(valueSpy.calledThrice)
       })
       it('should properly handle multiple "on/off"', async () => {
-        // a subscription is a set member (#1837): declaring it again changes
+        // a subscription is a set member (protocol 4): declaring it again changes
         // nothing, withdrawing it once ends it
         const valueSpy = sinon.spy()
         await bar.on('value', valueSpy)
@@ -1036,7 +1036,7 @@ describe('vrpc-client', () => {
         await bar.on('value', valueSpy)
         await bar.on('value', valueSpy)
         await bar.increment()
-        // one subscription however often declared (#1837)
+        // one subscription however often declared (protocol 4)
         assert.strictEqual(valueSpy.callCount, 1)
         await bar.removeAllListeners('value')
         await bar.increment()
@@ -1188,7 +1188,7 @@ describe('vrpc-client', () => {
 
       vrpcClient.off('error', errorSpy)
     })
-    it('should retry a refused subscription until the broker grants it (#1496)', async () => {
+    it('should retry a refused subscription until the broker grants it', async () => {
       const clock = sinon.useFakeTimers()
       const errorSpy = sinon.spy()
       vrpcClient.on('error', errorSpy)

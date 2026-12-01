@@ -5,8 +5,8 @@ const { expect } = require('chai')
 // Symbol.asyncDispose. There a class's [Symbol.asyncDispose]() becomes a
 // method named 'undefined' - offered as a remote method, and sync and async
 // dispose collide. vrpc provides Node's own stand-ins, keyed in the symbol
-// registry, so a class file and the adapter always meet on one symbol
-// (#1705). tests/legacy-runtime/test.sh runs this on Node 16.
+// registry, so a class file and the adapter always meet on one symbol.
+// tests/legacy-runtime/test.sh runs this on Node 16.
 
 const nativeSymbols = typeof Symbol.asyncDispose === 'symbol'
 const VrpcAdapter = require('../../vrpc/VrpcAdapter')
@@ -41,7 +41,7 @@ describe(`legacy runtime ${process.version}`, () => {
     if (nativeSymbols) this.skip()
   })
 
-  it('provides the dispose symbols under Node\'s registry keys (#1705)', () => {
+  it('provides the dispose symbols under Node\'s registry keys', () => {
     expect(typeof Symbol.dispose).to.equal('symbol')
     expect(typeof Symbol.asyncDispose).to.equal('symbol')
     if (nativeSymbols) return
@@ -49,13 +49,13 @@ describe(`legacy runtime ${process.version}`, () => {
     expect(Symbol.asyncDispose).to.equal(Symbol.for('nodejs.asyncDispose'))
   })
 
-  it('never offers dispose as a remote method (#1705)', () => {
+  it('never offers dispose as a remote method', () => {
     const { memberFunctions } = VrpcAdapter._functionRegistry.get('LegacyDisposable')
     expect(memberFunctions).to.include('ping')
     expect(memberFunctions).to.not.include('undefined')
   })
 
-  it('disposes on delete (#1705)', async () => {
+  it('disposes on delete', async () => {
     const obj = VrpcAdapter.create({ className: 'LegacyDisposable', instance: 'legacy-1' })
     VrpcAdapter._call({ c: 'LegacyDisposable', f: '__delete__', a: ['legacy-1'], s: 'test' })
     await new Promise(resolve => setImmediate(resolve))

@@ -192,7 +192,7 @@ describe('vrpc-agent', () => {
 
         agent.off('error', errorSpy)
       })
-      it('should retry a refused subscription until the broker grants it (#1496)', () => {
+      it('should retry a refused subscription until the broker grants it', () => {
         const clock = sinon.useFakeTimers()
         const errorSpy = sinon.spy()
         agent.on('error', errorSpy)

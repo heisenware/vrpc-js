@@ -9,7 +9,7 @@ const VrpcBrowserAdapter = require('../../vrpc/VrpcBrowserAdapter')
 
 // A delete ends an instance: the adapter detaches what it attached, a
 // deleted object never speaks on the bus again, and the object releases
-// its own resources through the dispose protocol (#1705).
+// its own resources through the dispose protocol (since 3.13.0).
 
 const CLIENT = 'test.vrpc/client-host/secret'
 
@@ -250,7 +250,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
       published.filter(message => message.i === eventId).map(m => m.a[0])
 
     describe('a remote delete tears the instance down', () => {
-      it('detaches every adapter listener from a deleted EventEmitter instance (#1705)', async () => {
+      it('detaches every adapter listener from a deleted EventEmitter instance', async () => {
         const id = uniqueId('emitting')
         const orphan = create('Emitting', id, 'gen1')
         call({ c: id, f: 'on', a: ['tick', `__e__${CLIENT}/a`], s: CLIENT })
@@ -259,7 +259,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(orphan.listenerCount('tick')).to.equal(0)
       })
 
-      it('detaches every adapter listener from a deleted callback-style instance (#1705)', async () => {
+      it('detaches every adapter listener from a deleted callback-style instance', async () => {
         const id = uniqueId('ticking')
         const orphan = create('Ticking', id, 'gen1')
         call({ c: id, f: 'onTick', a: [`__e__${CLIENT}/b`], s: CLIENT })
@@ -268,7 +268,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(orphan._emitter.listenerCount('tick')).to.equal(0)
       })
 
-      it('keeps a deleted instance silent on the bus even when its class cannot drop a listener (#1705)', async () => {
+      it('keeps a deleted instance silent on the bus even when its class cannot drop a listener', async () => {
         const id = uniqueId('stubborn')
         const eventId = `__e__${CLIENT}/c`
         const orphan = create('Stubborn', id, 'gen1')
@@ -281,7 +281,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(eventsOn(eventId)).to.deep.equal([])
       })
 
-      it('lets only the live generation publish on the event topic of a re-created name (#1705)', async () => {
+      it('lets only the live generation publish on the event topic of a re-created name', async () => {
         // the engine re-subscribes a re-created instance under the same
         // event id: agent, class, instance, event and callback are the same
         const id = uniqueId('sim')
@@ -297,7 +297,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(eventsOn(eventId)).to.deep.equal(['gen3'])
       })
 
-      it('keeps a static event registration of the class alive (#1705)', async () => {
+      it('keeps a static event registration of the class alive', async () => {
         const id = uniqueId('stubborn')
         const eventId = `__e__${CLIENT}/e`
         create('Stubborn', id, 'gen1')
@@ -329,14 +329,14 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
     })
 
     describe('a remote delete disposes the instance', () => {
-      it('calls Symbol.dispose once (#1705)', async () => {
+      it('calls Symbol.dispose once', async () => {
         const id = uniqueId('sync')
         const obj = create('SyncDisposable', id)
         expect(await remoteDelete('SyncDisposable', id)).to.equal(true)
         expect(obj.disposed).to.equal(1)
       })
 
-      it('awaits Symbol.asyncDispose before it answers (#1705)', async () => {
+      it('awaits Symbol.asyncDispose before it answers', async () => {
         const id = uniqueId('async')
         const obj = create('AsyncDisposable', id)
         let answered = false
@@ -351,14 +351,14 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(await answer).to.equal(true)
       })
 
-      it('prefers Symbol.asyncDispose when a class has both (#1705)', async () => {
+      it('prefers Symbol.asyncDispose when a class has both', async () => {
         const id = uniqueId('both')
         const obj = create('BothDisposable', id)
         await remoteDelete('BothDisposable', id)
         expect(obj.calls).to.deep.equal(['asyncDispose'])
       })
 
-      it('disposes an EventEmitter instance and detaches its listeners (#1705)', async () => {
+      it('disposes an EventEmitter instance and detaches its listeners', async () => {
         const id = uniqueId('disposable-emitter')
         const obj = create('DisposableEmitter', id, 'gen1')
         call({ c: id, f: 'on', a: ['tick', `__e__${CLIENT}/f`], s: CLIENT })
@@ -367,7 +367,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(obj.listenerCount('tick')).to.equal(0)
       })
 
-      it('frees the name before disposing: no call reaches a disposing instance (#1705)', async () => {
+      it('frees the name before disposing: no call reaches a disposing instance', async () => {
         const id = uniqueId('async')
         const obj = create('AsyncDisposable', id)
         const answer = remoteDelete('AsyncDisposable', id)
@@ -382,14 +382,14 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         await answer
       })
 
-      it('answers true and frees the name when dispose fails (#1705)', async () => {
+      it('answers true and frees the name when dispose fails', async () => {
         const id = uniqueId('failing')
         create('FailingDisposable', id)
         expect(await remoteDelete('FailingDisposable', id)).to.equal(true)
         expect(Adapter.getAvailableInstances('FailingDisposable')).to.not.include(id)
       })
 
-      it('answers after at most 10 s when dispose hangs (#1705)', async () => {
+      it('answers after at most 10 s when dispose hangs', async () => {
         const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         const id = uniqueId('hanging')
         create('HangingDisposable', id)
@@ -404,7 +404,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(answer).to.equal(true)
       })
 
-      it('never offers dispose as a remote method (#1705)', () => {
+      it('never offers dispose as a remote method', () => {
         const { memberFunctions } = Adapter._functionRegistry.get('BothDisposable')
         expect(memberFunctions).to.include('ping')
         expect(memberFunctions).to.not.include('undefined')
@@ -412,7 +412,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
     })
 
     describe('an in-process delete tears down like a remote one', () => {
-      it('detaches listeners and disposes on delete(id) (#1705)', async () => {
+      it('detaches listeners and disposes on delete(id)', async () => {
         const id = uniqueId('disposable-emitter')
         const obj = create('DisposableEmitter', id, 'gen1')
         call({ c: id, f: 'on', a: ['tick', `__e__${CLIENT}/g`], s: CLIENT })
@@ -422,7 +422,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(obj.listenerCount('tick')).to.equal(0)
       })
 
-      it('detaches listeners and disposes on delete(object) (#1705)', async () => {
+      it('detaches listeners and disposes on delete(object)', async () => {
         const id = uniqueId('disposable-emitter')
         const obj = create('DisposableEmitter', id, 'gen1')
         call({ c: id, f: 'on', a: ['tick', `__e__${CLIENT}/h`], s: CLIENT })
@@ -433,7 +433,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(Adapter.getAvailableInstances('DisposableEmitter')).to.not.include(id)
       })
 
-      it('keeps an instance deleted in-process silent on the bus (#1705)', async () => {
+      it('keeps an instance deleted in-process silent on the bus', async () => {
         const id = uniqueId('stubborn')
         const eventId = `__e__${CLIENT}/i`
         const orphan = create('Stubborn', id, 'gen1')
@@ -510,7 +510,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
     })
 
     describe('a client subscribed twice to one event id', () => {
-      it('leaves no listener behind when the client goes (#1705)', () => {
+      it('leaves no listener behind when the client goes', () => {
         const id = uniqueId('emitting')
         const eventId = `__e__${CLIENT}/k`
         const client = `${CLIENT}-${id}`
@@ -525,7 +525,7 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
 }
 
 describe('documentation of a dispose method', () => {
-  it('documents no other function (#1705)', () => {
+  it('documents no other function', () => {
     // a JSDoc block above a computed key used to land on the first call in
     // the method's body - here the builder documentation of stop
     const meta = VrpcAdapter._parseComments(`class Clock {

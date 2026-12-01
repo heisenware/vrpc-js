@@ -6,7 +6,7 @@ const VrpcBrowserAdapter = require('../../vrpc/VrpcBrowserAdapter')
 
 /* global describe, it, before, after, afterEach */
 
-// Registrations and subscriptions on the agent side (heisenware-cloud#1837):
+// Registrations and subscriptions on the agent side:
 // one registration per context, function and arguments; subscriptions are
 // sets; the last one out releases; every end is told (protocol 4).
 
@@ -392,7 +392,7 @@ const uniqueId = prefix => `${prefix}-${++counter}`
 const flush = () => new Promise(resolve => setImmediate(resolve))
 
 for (const [adapterName, Adapter, register] of ADAPTERS) {
-  describe(`registrations on ${adapterName} (#1837)`, () => {
+  describe(`registrations on ${adapterName} (protocol 4)`, () => {
     const bus = new EventEmitter()
     let published = []
 

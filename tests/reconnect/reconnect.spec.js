@@ -20,7 +20,7 @@ const until = async (predicate, ms, step = 50) => {
 // A connection the broker refuses (a stale credential, an authorization
 // service that is away) must neither knock once a second for ever nor
 // give up for good; new credentials must reach it without a teardown
-describe('reconnect pacing (vrpc-js#74, heisenware-cloud#1738)', function () {
+describe('reconnect pacing (vrpc-js#74)', function () {
   this.timeout(30000)
   let broker
   let client

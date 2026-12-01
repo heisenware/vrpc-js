@@ -1,6 +1,6 @@
 /* VRPC wears Heisenware's palette: blue spruce #0f8170, alabaster grey
    #dbdbdb, carbon black #212529, copper #b87333 - light by default, on
-   carbon in the dark (the tokens of heisenware-cloud's manager). */
+   carbon in the dark (the Heisenware platform's own design tokens). */
 
 :root {
   --ifm-color-primary: #0f8170;

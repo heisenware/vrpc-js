@@ -1316,7 +1316,7 @@ class VrpcAdapter {
   /**
    * Whether the object under `instanceId` is still the one the adapter saw
    * when it built a listener or a callback for it: a deleted instance never
-   * speaks on the bus again (#1705), even when its class kept the listener
+   * speaks on the bus again, even when its class kept the listener
    * or its clock kept running. A static context (a class name) has no
    * object and always speaks.
    */

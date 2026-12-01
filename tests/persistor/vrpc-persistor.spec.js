@@ -142,7 +142,7 @@ describe('VrpcPersistor', () => {
     await client.end()
     expect(await waitForKey(storage, 'Dummy', 'dummy-3', false)).to.be.true
   })
-  it('should not rewrite the record of a deleted instance that still emits update (#1705)', async () => {
+  it('should not rewrite the record of a deleted instance that still emits update', async () => {
     new VrpcPersistor({ agentInstance: agent, dir: testDir })
     agent.create({ className: 'Updating', instance: 'updating-1', args: [1] })
     const orphan = VrpcAdapter.getInstance('updating-1')

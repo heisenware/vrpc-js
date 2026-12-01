@@ -17,7 +17,7 @@ const {
 /* global describe, it, before, after */
 
 // A VrpcClient against a VrpcAgent through an in-process broker
-// (heisenware-cloud#1837): subscriptions are sets, withdrawn by id, told
+// (protocol 4): subscriptions are sets, withdrawn by id, told
 // when they end or are lost, and declared again after a reconnect.
 
 const DOMAIN = 'test.subs'
@@ -44,7 +44,7 @@ VrpcAdapter.register(Meter)
 let counter = 0
 const unique = prefix => `${prefix}-${++counter}`
 
-describe('subscriptions between a client and an agent (#1837)', function () {
+describe('subscriptions between a client and an agent (protocol 4)', function () {
   this.timeout(10000)
   let broker
   let agent

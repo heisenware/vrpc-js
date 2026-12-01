@@ -3,7 +3,7 @@ const { expect } = require('chai')
 const sinon = require('sinon')
 const { VrpcAgent, VrpcAdapter, VrpcClient } = require('../../index')
 
-// A delete ends an instance on the wire too (#1705): a client that follows
+// A delete ends an instance on the wire too: a client that follows
 // a name through delete and re-create hears the living object only, and an
 // isolated instance that goes with its client is disposed.
 
@@ -95,7 +95,7 @@ describe('Instance lifetime on the wire', function () {
     if (agent) await agent.end()
   })
 
-  it('lets a client following a re-created name hear the living instance only (#1705)', async () => {
+  it('lets a client following a re-created name hear the living instance only', async () => {
     // subscribed the way the engine does: one emitter + event for every
     // generation, so every generation gets the same event topic
     const id = `sim-${Date.now()}`
@@ -123,7 +123,7 @@ describe('Instance lifetime on the wire', function () {
     expect(heard).to.deep.equal(['gen3'])
   })
 
-  it('answers a remote delete once the instance disposed (#1705)', async () => {
+  it('answers a remote delete once the instance disposed', async () => {
     const id = `slow-${Date.now()}`
     await client.create({ agent: agentName, className: 'LifeSlowDisposable', instance: id })
     const obj = VrpcAdapter.getInstance(id)
@@ -135,7 +135,7 @@ describe('Instance lifetime on the wire', function () {
     expect(obj.released).to.equal(true)
   })
 
-  it('forgets an instance at once when its own delete answers before the class info (#1705)', async () => {
+  it('forgets an instance at once when its own delete answers before the class info', async () => {
     // the answer and the class info travel on different topics, and a
     // broker need not keep their order: hold the class info back
     const id = `overtaken-${Date.now()}`
@@ -198,14 +198,14 @@ describe('Instance lifetime on the wire', function () {
     return { id, obj, unsubscribe }
   }
 
-  it('disposes an isolated instance when its client goes (#1705)', async () => {
+  it('disposes an isolated instance when its client goes', async () => {
     const { obj } = await isolatedOfAGoneClient()
     await waitFor(() => obj.disposed === 1, 2000).catch(() => {
       throw new Error('the auto-deleted instance was not disposed')
     })
   })
 
-  it('drops the method subscription of an isolated instance when its client goes (#1705)', async () => {
+  it('drops the method subscription of an isolated instance when its client goes', async () => {
     const { id, unsubscribe } = await isolatedOfAGoneClient()
     // the same handler unsubscribes the gone client's info topic
     expect(unsubscribe.args.map(([topic]) => topic)).to.include(

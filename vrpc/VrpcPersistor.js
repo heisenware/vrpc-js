@@ -285,8 +285,8 @@ class VrpcPersistor {
           // Ensure the object is an event emitter
           if (obj && typeof obj.on === 'function') {
             const listener = data => {
-              // a deleted object never rewrites the record of its name
-              // (#1705): an in-process delete announces nothing
+              // a deleted object never rewrites the record of its name: an
+              // in-process delete announces nothing
               const live = VrpcAdapter._instances.get(instance)
               if (!live || live.instance !== obj) return
               this._log.info(
