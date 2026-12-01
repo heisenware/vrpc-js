@@ -188,6 +188,8 @@ class VrpcClient extends EventEmitter {
     this._pendingWithdrawals = new Map()
     // the client's own inbox is subscribed (answers can arrive)
     this._inboxReady = false
+    // called whenever the inbox comes to stand
+    this._inboxWaiters = new Set()
     // the answers this client waits for ({ agent, second, lose, forget }),
     // lost when the path an answer would travel breaks (see _loseAnswers)
     this._waiting = new Set()
@@ -260,6 +262,17 @@ class VrpcClient extends EventEmitter {
    * as 'error', so a caller can renew its credentials (see
    * updateCredentials).
    *
+   * The returned promise resolves once the broker has answered the
+   * client's subscriptions - the agent infos, the class infos and, last,
+   * the client's inbox, the topic its answers arrive on - so a call made
+   * then can be answered. The 'connect' event comes earlier, when the
+   * broker accepts the connection; a call made on it waits for the inbox
+   * before it is sent. A broker that delivers a subscription's retained
+   * messages before it answers the connection's next SUBSCRIBE (Mosquitto
+   * does) has delivered every agent and class info it retains by the time
+   * the promise resolves. MQTT does not promise that order: whoever needs
+   * a particular agent or class waits for its 'agent' or 'class' event.
+   *
    * @emits connected
    * @param {Object} [options]
    * @param {Boolean} [options.keepTrying=false] If true, a connection that
@@ -268,7 +281,8 @@ class VrpcClient extends EventEmitter {
    * further connect({ keepTrying: true }) while it is trying waits for it
    * instead of opening a second connection. If false (the default), nothing
    * changes: the client gives up at the timeout and must be connected again.
-   * @returns {Promise} Resolves once connected within [timeout], rejects otherwise
+   * @returns {Promise} Resolves once connected and subscribed within
+   * [timeout], rejects otherwise
    * @example
    * try {
    *   await client.connect()
@@ -277,7 +291,12 @@ class VrpcClient extends EventEmitter {
    * }
    */
   async connect ({ keepTrying = false } = {}) {
-    if (this._client && this._client.connected) return
+    if (this._client && this._client.connected) {
+      if (this._inboxReady) return
+      // connected, its subscriptions on their way: waited for, never ended
+      // from here
+      return this._awaitConnect(this._client, { keepTrying: true })
+    }
     // keepTrying: a connection that is still trying is waited for, never
     // doubled (without it, connect() behaves as it always did)
     if (keepTrying && this._client && !ENDED.has(this._client)) {
@@ -311,6 +330,7 @@ class VrpcClient extends EventEmitter {
     })
 
     this._client = mqtt.connect(this._broker, options)
+    const client = this._client
     this._backoff = new ReconnectBackoff(this._client)
 
     // Persistent lifecycle handlers
@@ -337,6 +357,8 @@ class VrpcClient extends EventEmitter {
     // a clean session keeps nothing for this connection while it is gone:
     // an answer published meanwhile never arrives
     this._client.on('close', () => {
+      // the next connection subscribes its inbox anew
+      if (this._client === client) this._inboxReady = false
       this._loseAnswers(() => true, 'this client lost its connection')
     })
 
@@ -379,6 +401,7 @@ class VrpcClient extends EventEmitter {
           `${this._vrpcConnectionId}/+`
         ])
         this._inboxReady = true
+        for (const waiter of Array.from(this._inboxWaiters)) waiter()
         for (const agent of Array.from(this._redeclare)) {
           this._redeclareTo(agent)
         }
@@ -494,16 +517,17 @@ class VrpcClient extends EventEmitter {
     return this._awaitConnect(this._client, { keepTrying })
   }
 
+  // resolves once the client is connected and its inbox subscribed
   _awaitConnect (client, { keepTrying }) {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
-        // This will run only if the 'connect' event isn't fired in time.
+        // This will run only if the inbox did not come to stand in time.
+        this._inboxWaiters.delete(onReady)
         const error = new Error(
           `Connection trial timed out (> ${this._timeout} ms)`
         )
         if (keepTrying) {
           // the client keeps trying in the background, until end()
-          client.removeListener('connect', onConnect)
           reject(error)
           return
         }
@@ -511,12 +535,15 @@ class VrpcClient extends EventEmitter {
         VrpcClient._endMqtt(client, true, {}, () => reject(error))
       }, this._timeout)
 
-      const onConnect = () => {
-        // If we connect successfully, clear the timeout and resolve the promise.
+      const onReady = () => {
+        // the inbox of another connection (this one was replaced) is none
+        // of this connection's business
+        if (this._client !== client) return
         clearTimeout(timeout)
+        this._inboxWaiters.delete(onReady)
         resolve()
       }
-      client.once('connect', onConnect)
+      this._inboxWaiters.add(onReady)
     })
   }
 
@@ -703,6 +730,7 @@ class VrpcClient extends EventEmitter {
       v: VRPC_PROTOCOL_VERSION
     }
     const topic = `${this._domain}/${agent}/${className}/__static__/__delete__`
+    await this._waitUntilInbox(json, agent)
     this._mqttPublish(topic, JSON.stringify(json))
     delete this._proxies[`${agent}/${className}/${instance}`]
     const deleted = await this._handleAgentAnswer(json, agent)
@@ -1455,6 +1483,7 @@ class VrpcClient extends EventEmitter {
     this._cachedSubscriptions = {}
     this._redeclare.clear()
     this._pendingWithdrawals.clear()
+    this._inboxReady = false
     const client = this._client
     this._client = null // Prevent race conditions during shutdown
     return new Promise(resolve =>
@@ -1678,23 +1707,28 @@ class VrpcClient extends EventEmitter {
     })
   }
 
+  // the class is online and this connection's inbox stands: a request sent
+  // now can be answered
   async _waitUntilClassIsOnline (agent, className) {
-    if (this._hasClassOnline(agent, className)) return
+    if (this._inboxReady && this._hasClassOnline(agent, className)) return
     return new Promise((resolve, reject) => {
       let timer = null
       // the class info and the agent info travel on topics of their own and
-      // may come in either order: each of them can complete the picture
+      // may come in either order, the inbox may stand before or after them:
+      // each of them can complete the picture
       const checkClass = () => {
-        if (this._hasClassOnline(agent, className)) {
+        if (this._inboxReady && this._hasClassOnline(agent, className)) {
           if (timer) clearTimeout(timer)
           this.removeListener('class', checkClass)
           this.removeListener('agent', checkClass)
+          this._inboxWaiters.delete(checkClass)
           resolve()
         }
       }
       timer = setTimeout(() => {
         this.removeListener('class', checkClass)
         this.removeListener('agent', checkClass)
+        this._inboxWaiters.delete(checkClass)
         reject(
           new Error(
             `Connection to class "${className}" on agent "${agent}" and domain "${this._domain}" timed out (> ${this._timeout} ms)`
@@ -1703,6 +1737,36 @@ class VrpcClient extends EventEmitter {
       }, this._timeout)
       this.on('class', checkClass)
       this.on('agent', checkClass)
+      this._inboxWaiters.add(checkClass)
+    })
+  }
+
+  /**
+   * Waits until this connection's inbox stands, the topic its answers
+   * arrive on. A request published before finds no subscriber for its
+   * answer (QoS 0, a clean session) and times out: one made while the
+   * client was offline is sent by mqtt.js as soon as the connection is
+   * back, before any subscription. Rejects as such a call would, after
+   * [timeout], and at once when there is no connection at all.
+   */
+  async _waitUntilInbox ({ c, f }, agent) {
+    if (!this._client) throw new Error('Client is not connected')
+    if (this._inboxReady) return
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this._inboxWaiters.delete(ready)
+        reject(
+          new Error(
+            `Function call "${c}::${f}()" on agent "${agent}" timed out (> ${this._timeout} ms)`
+          )
+        )
+      }, this._timeout)
+      const ready = () => {
+        clearTimeout(timer)
+        this._inboxWaiters.delete(ready)
+        resolve()
+      }
+      this._inboxWaiters.add(ready)
     })
   }
 
@@ -1756,6 +1820,7 @@ class VrpcClient extends EventEmitter {
                 sub.event === eventName
             )
             .forEach(sub => this._dropSubscription(sub))
+          await this._waitUntilInbox({ c: instance, f: functionName }, agent)
           try {
             const json = {
               c: instance,
@@ -1791,6 +1856,7 @@ class VrpcClient extends EventEmitter {
           args
         })
         if (!wrapped) return true // Skipping remote call -> handled locally
+        await this._waitUntilInbox({ c: instance, f: functionName }, agent)
         try {
           const json = {
             c: instance,
@@ -1828,6 +1894,7 @@ class VrpcClient extends EventEmitter {
           args: [functionName, ...args]
         })
         if (!wrapped) return // Skipping remote call -> handled locally
+        await this._waitUntilInbox({ c: instance, f: functionName }, agent)
         try {
           const json = {
             c: instance,

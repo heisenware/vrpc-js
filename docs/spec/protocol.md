@@ -352,12 +352,15 @@ A client needs `__classInfo__` only when it reads `meta`; otherwise
   16 characters drawn at random from at least 64 symbols. The MQTT client id
   MUST be one topic level: not empty, without `/`, `+` and `#`. A client
   object SHOULD keep its connection id for its lifetime, across reconnects.
-- **CL-2.** A client MUST subscribe `<connectionId>` and `<connectionId>/+`
-  before it sends a request: answers and callbacks arrive on the first, a
-  subscription's events and notices one level below. It MUST NOT subscribe
-  below its connection id with `#`, nor any filter of five levels: its MQTT
-  client id is its own choice and may be an agent's name, and such a filter
-  reaches that agent's requests (SEC-4).
+- **CL-2.** After every connect, a client MUST subscribe `<connectionId>`
+  and `<connectionId>/+` and MUST wait until the broker has answered both
+  subscriptions before it sends a request: answers and callbacks arrive on
+  the first, a subscription's events and notices one level below, and an
+  answer routed before its subscription is in force is lost (the client's
+  side of AG-1). It MUST NOT subscribe below its connection id with `#`,
+  nor any filter of five levels: its MQTT client id is its own choice and
+  may be an agent's name, and such a filter reaches that agent's requests
+  (SEC-4).
 - **CL-3.** A client SHOULD subscribe the agent info and the class info of
   the agents it uses, retained messages included, to learn which agents
   serve, what they offer, and which protocol version they speak.

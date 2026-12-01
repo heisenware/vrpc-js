@@ -139,8 +139,20 @@ A refused connection is retried with a growing wait (doubling up to
 as 'error', so a caller can renew its credentials (see
 updateCredentials).
 
+The returned promise resolves once the broker has answered the
+client's subscriptions - the agent infos, the class infos and, last,
+the client's inbox, the topic its answers arrive on - so a call made
+then can be answered. The 'connect' event comes earlier, when the
+broker accepts the connection; a call made on it waits for the inbox
+before it is sent. A broker that delivers a subscription's retained
+messages before it answers the connection's next SUBSCRIBE (Mosquitto
+does) has delivered every agent and class info it retains by the time
+the promise resolves. MQTT does not promise that order: whoever needs
+a particular agent or class waits for its 'agent' or 'class' event.
+
 **Kind**: instance method of [<code>VrpcClient</code>](#VrpcClient)  
-**Returns**: <code>Promise</code> - Resolves once connected within [timeout], rejects otherwise  
+**Returns**: <code>Promise</code> - Resolves once connected and subscribed within
+[timeout], rejects otherwise  
 **Emits**: <code>event:connected</code>  
 **Params**
 

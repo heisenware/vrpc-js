@@ -22,6 +22,11 @@ class RoutingBroker {
     // refuses a subscription (SUBACK 0x80) when it answers true:
     // (filter, clientId) => Boolean
     this.refuse = null
+    // the milliseconds a SUBSCRIBE takes to come into force, as at a broker
+    // that asks an authorization web hook first: (filter, clientId) =>
+    // Number. A connection's packets are handled in order, so the packets
+    // after it wait; a message published meanwhile finds no subscriber
+    this.subscribeDelay = null
   }
 
   /** The topic filters a client id is subscribed to now. */
@@ -127,7 +132,33 @@ class RoutingBroker {
     socket.on('close', gone)
     socket.on('error', () => {})
     const parser = mqttPacket.parser({ protocolVersion: 4 })
+    // in order, one at a time: a SUBSCRIBE that takes time holds back the
+    // packets after it (without a delay all is handled as it arrives)
+    const queue = []
+    let busy = false
+    const next = async () => {
+      if (busy) return
+      busy = true
+      while (queue.length > 0) {
+        const packet = queue.shift()
+        const delay =
+          packet.cmd === 'subscribe' && this.subscribeDelay
+            ? Math.max(
+              ...packet.subscriptions.map(({ topic }) =>
+                this.subscribeDelay(topic, connection.clientId) || 0
+              )
+            )
+            : 0
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
+        handle(packet)
+      }
+      busy = false
+    }
     parser.on('packet', packet => {
+      queue.push(packet)
+      next()
+    })
+    const handle = packet => {
       switch (packet.cmd) {
         case 'connect': {
           // a client id connecting again takes the old session over
@@ -201,7 +232,7 @@ class RoutingBroker {
           socket.end()
           break
       }
-    })
+    }
     socket.on('data', data => parser.parse(data))
   }
 }

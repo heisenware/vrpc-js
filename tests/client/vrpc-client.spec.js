@@ -210,6 +210,32 @@ describe('vrpc-client', () => {
       client.off('class', classSpy)
       await client.end()
     })
+    it('should know every retained agent and class once connect() resolves', async () => {
+      // Mosquitto delivers a subscription's retained messages before it
+      // answers the connection's next SUBSCRIBE, and the inbox is the last
+      const fresh = new VrpcClient({
+        broker: 'mqtt://broker',
+        domain: 'test.vrpc',
+        timeout: 1000
+      })
+      await fresh.connect()
+      try {
+        const agents = client.getAvailableAgents({ mustBeOnline: false })
+        assert.deepStrictEqual(
+          fresh.getAvailableAgents({ mustBeOnline: false }).sort(),
+          agents.sort()
+        )
+        for (const agent of agents) {
+          const options = { agent, mustBeOnline: false }
+          assert.deepStrictEqual(
+            fresh.getAvailableClasses(options).sort(),
+            client.getAvailableClasses(options).sort()
+          )
+        }
+      } finally {
+        await fresh.end()
+      }
+    })
     it('should have received agent information after connect', async () => {
       assert(agentSpy.calledThrice)
       assert(

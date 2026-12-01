@@ -85,7 +85,8 @@ Sections [8](protocol.md#8-clients-connection-and-presence),
 [12](protocol.md#1211-client-duties):
 
 1. Make a connection id with a secret (CL-1), set the presence will (CL-4),
-   and subscribe the connection's topics before the first request (CL-2).
+   and subscribe the connection's topics, answered by the broker, before
+   the first request after every connect (CL-2).
 2. Subscribe agent info and class info (CL-3); read each agent's protocol
    version (AG-6) to know which rules of section 13 apply.
 3. Give every request its own correlation id (MSG-4); treat a `__p__` answer

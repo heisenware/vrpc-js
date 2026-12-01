@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **`connect()` resolves once the client's subscriptions stand**: it resolved as soon as the broker accepted the connection, before the client had subscribed anything. Now it resolves once the broker has answered its subscriptions - the agent infos, the class infos and, last, the client's inbox, the topic its answers arrive on - three round trips later. A broker that delivers a subscription's retained messages before it answers the connection's next SUBSCRIBE (Mosquitto does) has then delivered every agent and class info it retains: `getAvailableAgents()` and `getAvailableClasses()` list them without a wait. MQTT does not promise that order; whoever needs a particular agent or class still waits for its `agent` or `class` event. The `connect` event comes when it always did, at the broker's acceptance.
+
+### Fixed
+
+- **A fresh client's first call is answered**: the client subscribed its inbox only after `connect()` had resolved, and a call made at once was published before that subscription. A broker that takes each SUBSCRIBE in turn and at once (Mosquitto) still had the inbox in force when the answer came back; one that authorizes every subscription before it takes effect - a web hook - did not: the answer found no subscriber, was dropped, and the call timed out. Seen in production now and then, as the first call of a fresh client waiting out its `timeout`. Now `connect()` resolves after the inbox subscription (see above), and every request waits until the inbox of its connection stands: a call made on the `connect` event, or by a proxy while the connection was down, is sent once its answer can arrive. A call whose `timeout` runs out while it waits is never sent: mqtt.js used to send a call made offline as soon as the connection was back, after its caller had been told that it timed out. The protocol says so now: a client waits until the broker has answered its subscriptions before it sends a request (CL-2), as an agent waits before it announces itself (AG-1).
+
 ## [3.18.0] - Oct 19 2026
 
 ### Security
