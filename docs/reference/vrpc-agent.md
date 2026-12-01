@@ -87,7 +87,8 @@ explicitly ended before that, never rejects
 <a id="VrpcAgent+end"></a>
 
 ### vrpcAgent.end([obj], [unregister]) ⇒ <code>Promise</code>
-Stops the agent
+Stops the agent. From the call on it executes no request that arrives,
+then announces itself offline and disconnects.
 
 **Kind**: instance method of [<code>VrpcAgent</code>](#VrpcAgent)  
 **Returns**: <code>Promise</code> - Resolves when disconnected and ended  

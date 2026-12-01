@@ -245,7 +245,8 @@ class VrpcAgent extends EventEmitter {
     this._client.on('connect', this._handleConnect.bind(this))
     this._client.on('reconnect', this._handleReconnect.bind(this))
     this._client.on('error', this._handleError.bind(this))
-    this._client.on('message', this._handleMessage.bind(this))
+    this._onMessage = this._handleMessage.bind(this)
+    this._client.on('message', this._onMessage)
     this._client.on('close', this._handleClose.bind(this))
     this._client.on('offline', this._handleOffline.bind(this))
     this._client.on('end', this._handleEnd.bind(this))
@@ -253,7 +254,8 @@ class VrpcAgent extends EventEmitter {
   }
 
   /**
-   * Stops the agent
+   * Stops the agent. From the call on it executes no request that arrives,
+   * then announces itself offline and disconnects.
    *
    * @param {Object} [obj]
    * @param {Boolean} [unregister=false] If true, fully un-registers agent from broker
@@ -264,6 +266,9 @@ class VrpcAgent extends EventEmitter {
     VrpcAdapter.off('releaseFailed', this._handleReleaseFailed)
     VrpcAdapter.off('greetFailed', this._handleGreetFailed)
     this._subscribeRetrier.cancel()
+    // an agent that ends executes nothing more: mqtt.js still delivers what
+    // arrives while it disconnects, and only the answers would be refused
+    if (this._client) this._client.removeListener('message', this._onMessage)
     try {
       if (!this._client || !this._client.connected) {
         // a client that is still trying (refused, broker away) stops

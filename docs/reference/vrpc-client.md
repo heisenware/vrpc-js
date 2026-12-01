@@ -607,7 +607,8 @@ client that only observes (`nosideeffects`) may not.
 <a id="VrpcClient+end"></a>
 
 ### vrpcClient.end() ⇒ <code>Promise</code>
-Ends the connection to the broker
+Ends the connection to the broker, for good: the client does not log
+in again by itself, whatever became of its connection before.
 
 **Kind**: instance method of [<code>VrpcClient</code>](#VrpcClient)  
 **Returns**: <code>Promise</code> - Resolves when ended  

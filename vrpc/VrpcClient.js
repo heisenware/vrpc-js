@@ -1460,21 +1460,30 @@ class VrpcClient extends EventEmitter {
   }
 
   /**
-   * Ends the connection to the broker
+   * Ends the connection to the broker, for good: the client does not log
+   * in again by itself, whatever became of its connection before.
    *
    * @returns {Promise} Resolves when ended
    */
   async end () {
     this._subscribeRetrier.cancel()
     if (!this._client) return
-    this._mqttPublish(
-      `${this._vrpcConnectionId}/__clientInfo__`,
-      JSON.stringify({
-        status: 'offline',
-        clientId: this._vrpcClientId,
-        v: VRPC_PROTOCOL_VERSION
-      })
-    )
+    const client = this._client
+    // ended from here on, whatever became of its transport before: a
+    // publish that fails below must not revive it (see _isRevivable)
+    ENDED.add(client)
+    // only a connection has someone to tell: a lost one's will has spoken,
+    // a refused one never announced anything
+    if (client.connected) {
+      this._mqttPublish(
+        `${this._vrpcConnectionId}/__clientInfo__`,
+        JSON.stringify({
+          status: 'offline',
+          clientId: this._vrpcClientId,
+          v: VRPC_PROTOCOL_VERSION
+        })
+      )
+    }
     this._loseAnswers(() => true, 'the client ended')
     this._eventEmitter.removeAllListeners()
     this.removeAllListeners()
@@ -1484,7 +1493,6 @@ class VrpcClient extends EventEmitter {
     this._redeclare.clear()
     this._pendingWithdrawals.clear()
     this._inboxReady = false
-    const client = this._client
     this._client = null // Prevent race conditions during shutdown
     return new Promise(resolve =>
       VrpcClient._endMqtt(client, false, {}, resolve)
