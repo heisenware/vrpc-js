@@ -196,7 +196,9 @@ describe('a promise whose result can no longer arrive (#75)', function () {
 
     it('turns the agent that went offline into err entries, the others answer', async () => {
       scriptA2()
-      await until(() => client.getAvailableAgents().includes('a2'))
+      // an agent pattern asks the agents that offer the class: a2's class
+      // info comes after its agent info
+      await until(() => client.getAvailableClasses({ agent: 'a2' }).includes('Waiter'))
       const call = watch(client.callAll({ agent: 'a*', className: 'Waiter', functionName: 'hold' }))
       await until(() => held.length === 1 && broker.publishedOn(`${DOMAIN}/a2/Waiter/__static__/__callAll__`).length === 1)
       const [request] = broker.publishedOn(`${DOMAIN}/a2/Waiter/__static__/__callAll__`)
