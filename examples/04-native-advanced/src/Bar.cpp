@@ -1,6 +1,8 @@
 #include "Bar.hpp"
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <thread>
 
 std::string Bar::philosophy() {

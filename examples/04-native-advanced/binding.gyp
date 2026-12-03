@@ -7,7 +7,7 @@
       'target_name': 'vrpc_bar',  # name of the extension
       'defines': [],
       'cflags_cc!': ['-std=gnu++0x', '-fno-rtti', '-fno-exceptions'],
-      'cflags_cc': ['-std=c++14', '-fPIC'],
+      'cflags_cc': ['-fPIC'],
       'include_dirs': [  # include dirs that need to be found
         '<(vrpc_path)',
         'src'

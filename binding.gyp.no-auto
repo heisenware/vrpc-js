@@ -7,7 +7,7 @@
       ],
       'defines': ['VRPC_WITH_DL'],
       'cflags_cc!': ['-std=gnu++0x', '-fno-rtti', '-fno-exceptions'],
-      'cflags_cc': ['-std=c++14', '-fPIC'],
+      'cflags_cc': ['-fPIC'],
       'conditions': [
         ['OS=="mac"', {
           'xcode_settings': {
@@ -26,7 +26,6 @@
       ],
       'defines': [],
       'cflags_cc!': ['-std=gnu++0x', '-fno-rtti', '-fno-exceptions'],
-      'cflags_cc': ['-std=c++14'],
       'conditions': [
         ['OS=="mac"', {
           'xcode_settings': {

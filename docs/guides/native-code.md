@@ -41,7 +41,7 @@ A `binding.gyp` builds VRPC's addon source together with your code:
     {
       'target_name': 'vrpc_foo',
       'cflags_cc!': ['-std=gnu++0x', '-fno-rtti', '-fno-exceptions'],
-      'cflags_cc': ['-std=c++14', '-fPIC'],
+      'cflags_cc': ['-fPIC'],
       'include_dirs': ['<(vrpc_path)', 'src'],
       'sources': ['<(vrpc_path)/vrpc/addon.cpp']
     }
@@ -50,7 +50,10 @@ A `binding.gyp` builds VRPC's addon source together with your code:
 ```
 
 `npm install` (or `npx node-gyp rebuild`) compiles it to
-`build/Release/vrpc_foo.node`. You need a C++14 compiler and the usual
+`build/Release/vrpc_foo.node`. It compiles with the C++ standard your
+Node.js headers ask for (C++17 for Node.js 18 to 22, C++20 for Node.js 24):
+don't set `-std` yourself, an older one fails against newer headers. You
+need a compiler that supports that standard and the usual
 [node-gyp prerequisites](https://github.com/nodejs/node-gyp#installation).
 
 ## 3. Use it
