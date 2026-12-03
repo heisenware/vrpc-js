@@ -1734,10 +1734,7 @@ class VrpcClient extends EventEmitter {
         clearTimeout(timer)
         if (e) {
           // the agent answers a throwing constructor with { message, cause }
-          const { message, cause } = VrpcClient._prepareError(e)
-          reject(
-            new Error(`[vrpc ${agent}-${className}-${f}]: ${message}`, { cause })
-          )
+          reject(VrpcClient._answeredError(e, { agent, context: className, f }))
         } else {
           const proxy = this._createProxy(agent, className, r)
           resolve(proxy)
@@ -1995,8 +1992,7 @@ class VrpcClient extends EventEmitter {
       const forget = this._awaitAnswer(i, { agent, lose }, data => {
         clearTimeout(timer)
         if (data.e) {
-          const { message, cause } = VrpcClient._prepareError(data.e)
-          reject(new Error(`[vrpc ${agent}-${c}-${f}]: ${message}`, { cause }))
+          reject(VrpcClient._answeredError(data.e, { agent, context: c, f }))
         } else {
           const ret = data.r
           // Handle functions returning a promise: the result follows when
@@ -2005,11 +2001,8 @@ class VrpcClient extends EventEmitter {
           if (typeof ret === 'string' && ret.substring(0, 5) === '__p__') {
             this._awaitAnswer(ret, { agent, lose, second: true }, promiseData => {
               if (promiseData.e) {
-                const { message, cause } = VrpcClient._prepareError(
-                  promiseData.e
-                )
                 reject(
-                  new Error(`[vrpc ${agent}-${c}-${f}]: ${message}`, { cause })
+                  VrpcClient._answeredError(promiseData.e, { agent, context: c, f })
                 )
               } else {
                 confirm()
@@ -2068,6 +2061,23 @@ class VrpcClient extends EventEmitter {
       return { message: rpcError.message, cause: rpcError.cause }
     }
     return { message: rpcError, cause: undefined }
+  }
+
+  /**
+   * The Error a call rejects with when its agent answered a failure. Its
+   * message puts the call in front of what the agent said; its `vrpc`
+   * property holds both apart: `{ agent, context, function, message }`,
+   * `message` being the agent's words alone. A call that failed for want of
+   * an answer (a timeout, a lost answer) carries no `vrpc`: the property
+   * tells an answer from an outage, and nobody reads it out of the text.
+   */
+  static _answeredError (rpcError, { agent, context, f }) {
+    const { message, cause } = VrpcClient._prepareError(rpcError)
+    const err = new Error(`[vrpc ${agent}-${context}-${f}]: ${message}`, {
+      cause
+    })
+    err.vrpc = { agent, context, function: f, message }
+    return err
   }
 
   async _waitForInstance (instance, options = {}) {

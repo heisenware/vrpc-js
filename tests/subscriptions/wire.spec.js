@@ -85,6 +85,13 @@ class Pair {
   }
 }
 
+// a constructor that fails
+class Unpowered {
+  constructor () {
+    throw new Error('no power')
+  }
+}
+
 const AGENTS = [
   ['VrpcAgent', VrpcAgent, VrpcAdapter, Klass => VrpcAdapter.register(Klass)],
   [
@@ -146,7 +153,7 @@ for (const [name, Agent, Adapter, register] of AGENTS) {
     const agentSubscriptions = () => broker.subscriptionsOf(AGENT_ID)
 
     before(async () => {
-      for (const Klass of [Thing, Other, Pair]) register(Klass)
+      for (const Klass of [Thing, Other, Pair, Unpowered]) register(Klass)
       broker = await new RoutingBroker().start()
       agent = new Agent({
         domain: DOMAIN,
@@ -272,7 +279,39 @@ for (const [name, Agent, Adapter, register] of AGENTS) {
             expect(rejected).to.be.an('error')
             expect(rejected.message).to.equal(`[vrpc ${AGENT}-${id}-decline]: ${message}`)
             expect(rejected.cause).to.deep.equal(cause)
+            // the call as data, and the agent's words without it
+            expect(thrown.vrpc).to.deep.equal({ agent: AGENT, context: id, function: 'refuse', message })
+            expect(rejected.vrpc).to.deep.equal({ agent: AGENT, context: id, function: 'decline', message })
           }
+        } finally {
+          await client.end()
+        }
+      })
+
+      it('marks a failure its agent answered, a constructor\'s included, apart from an outage', async () => {
+        const client = new VrpcClient({ domain: DOMAIN, broker: broker.url, timeout: 3000, log: quiet })
+        await client.connect()
+        try {
+          const failure = call => call.then(() => null, err => err)
+          const refused = await failure(
+            client.create({ agent: AGENT, className: 'Unpowered', instance: unique('u') })
+          )
+          expect(refused.message).to.equal(`[vrpc ${AGENT}-Unpowered-__createShared__]: no power`)
+          expect(refused.vrpc).to.deep.equal({
+            agent: AGENT,
+            context: 'Unpowered',
+            function: '__createShared__',
+            message: 'no power'
+          })
+          // a call nobody answers carries no mark: it is no agent's answer
+          const proxy = await client.create({ agent: AGENT, className: 'Thing', instance: unique('quiet') })
+          client._timeout = 300
+          const publish = client._mqttPublish
+          client._mqttPublish = () => {} // the request never leaves
+          const silent = await failure(proxy.refuse())
+          client._mqttPublish = publish
+          expect(silent.message).to.match(/timed out/)
+          expect(silent).to.not.have.property('vrpc')
         } finally {
           await client.end()
         }

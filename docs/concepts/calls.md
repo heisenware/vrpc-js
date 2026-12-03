@@ -141,6 +141,25 @@ arrives as its own fields in compact JSON, `[vrpc ...]: {"statusCode":503}`:
 one level deep (a nested object lends its message, or is named `"[Object]"`)
 and at most 300 characters long.
 
+An error its agent answered - the first three rows - also carries the call
+and the agent's words apart, in `vrpc`, so that nobody has to read them back
+out of the message:
+
+```javascript
+try {
+  await press.start()
+} catch (err) {
+  if (err.vrpc) {
+    // { agent: 'line-1', context: 'press-a', function: 'start', message: 'door open' }
+    show(err.vrpc.message)
+  } else {
+    // no answer: the agent is away, or the connection broke
+  }
+}
+```
+
+A timeout or a lost answer carries no `vrpc`: no agent said anything.
+
 A call to an instance that does not exist, or to a static function the class
 does not list, reaches no agent at all: the agent does not listen on such a
 topic. It fails with the timeout.

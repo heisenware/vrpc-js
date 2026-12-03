@@ -169,6 +169,8 @@ describe('a promise whose result can no longer arrive (#75)', function () {
     await client.end()
     await until(() => call.settled, TIMEOUT)
     assert.match(call.err.message, /lost its answer: the client ended$/)
+    // an outage, no agent's answer
+    assert.notProperty(call.err, 'vrpc')
     // afterEach ends it again
     client = new VrpcClient({ domain: DOMAIN, broker: broker.url, log: quiet })
   })
