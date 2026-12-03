@@ -1222,6 +1222,11 @@ side effects; a read that clears a counter, takes from a queue or
 acknowledges an alarm is one. Only `true` is ever written. The name is
 JSDoc's tag for the same promise, `@nosideeffects`.
 
+A function's meta data MAY carry `deprecated`: the function is on its way
+out, and the field says what to use instead, as a string, or is `true`.
+The function stays callable; a peer MAY stop offering it to people who
+build new calls. The name is JSDoc's tag, `@deprecated`.
+
 ```json
 {
   "meta": {

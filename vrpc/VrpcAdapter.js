@@ -566,7 +566,8 @@ class VrpcAdapter {
    * TypeScript source, declared `private` or `protected` - documented or
    * not -, which stay off its class info and so cannot be called. A
    * function tagged `@nosideeffects` carries `nosideeffects: true` in its
-   * meta data. A comment counts for the class whose body it is in; in a
+   * meta data, one tagged `@deprecated` carries `deprecated`: the tag's
+   * text, or `true` when it has none. A comment counts for the class whose body it is in; in a
    * source that declares no class, and when no class name is given, every
    * comment counts.
    *
@@ -576,6 +577,20 @@ class VrpcAdapter {
    */
   static _readDocs (content, className) {
     return VrpcAdapter._docsOf(VrpcAdapter._parseSource(content), className)
+  }
+
+  /**
+   * What `@deprecated` says of a function: its text, on one line, or `true`
+   * for the bare tag; undefined without the tag.
+   */
+  static _deprecationOf (tags) {
+    const tag = tags.find(({ tag }) => tag === 'deprecated')
+    if (!tag) return undefined
+    const text = (tag.source || '')
+      .replace(/^@deprecated/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return text || true
   }
 
   /** The documentation of a class in a parsed source (see `_readDocs`) */
@@ -667,6 +682,12 @@ class VrpcAdapter {
             if (tags.some(({ tag }) => tag === 'nosideeffects')) {
               meta[functionName].nosideeffects = true
             }
+          }
+          // a function on its way out says so, and what to use instead
+          const deprecated = VrpcAdapter._deprecationOf(tags)
+          if (deprecated !== undefined) {
+            meta[functionName === 'constructor' ? '__createShared__' : functionName]
+              .deprecated = deprecated
           }
         }
       }

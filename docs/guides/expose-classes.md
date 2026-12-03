@@ -168,6 +168,25 @@ stream on `'newListener'`, say - withdraws that with
 functionName)`, exported by `vrpc`, answers the question for any function
 of a class info.
 
+### Deprecate a function
+
+Tag a function on its way out `@deprecated`, with what to use instead:
+
+```javascript
+/**
+ * The pressure, as it was named before
+ * @deprecated Use readPressure instead
+ * @returns {number} Pressure in bar
+ */
+getPressure () { return this.readPressure() }
+```
+
+The class info then carries `"deprecated": "Use readPressure instead"` for
+the function (`true` for a bare tag), the constructor's under
+`__createShared__`. The function stays callable; a builder that reads the
+class info can stop offering it. Without a source to tag, declare it at
+registration: `meta: { getPressure: { deprecated: 'Use readPressure instead' } }`.
+
 ## Validate constructor arguments
 
 A class constructed from options can have them checked, and defaulted,

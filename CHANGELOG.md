@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Added
 
 - **An error its agent answered says so in `vrpc`**: a call that fails because its agent answered a failure rejects with an Error whose message puts the call in front of the agent's words, `[vrpc <agent>-<context>-<function>]: <message>`. Telling such an answer from an outage, or showing the agent's words without the call, meant reading the message by regular expression. Now the Error carries both apart: `err.vrpc` is `{ agent, context, function, message }`, `message` being the agent's words alone. A timeout or a lost answer carries no `vrpc`. The message itself is unchanged.
+- **A deprecated function says so in the class info**: the JSDoc reader published a function's description, parameters and return, and dropped `@deprecated`, so a builder offered a deprecated function like any other. Now its meta data carries `deprecated`: the tag's text on one line (what to use instead), or `true` for a bare tag; a deprecated constructor's appears under `__createShared__`. `meta` at registration can declare it for code without documentation. The function stays callable (protocol, section 16.3).
 
 ### Changed
 
