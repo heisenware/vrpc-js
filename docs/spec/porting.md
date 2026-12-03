@@ -61,7 +61,9 @@ onCallback(handler: (message: JSON string) -> void)
 ## The agent
 
 Section [7](protocol.md#7-agents-serving-and-announcing) and the agent rules
-of section [8.2](protocol.md#82-presence). In order of a connection's life:
+of sections [8.2](protocol.md#82-presence) and
+[8.3](protocol.md#83-presence-after-a-reconnect). In order of a connection's
+life:
 
 1. Connect with a clean session and a last will: the agent info, `offline`,
    retained (AG-3). Derive the MQTT client id from domain and agent name
@@ -73,9 +75,14 @@ of section [8.2](protocol.md#82-presence). In order of a connection's life:
 3. For every request: check the sender (MSG-2, SEC-2), take context and
    function from the topic (MSG-1), let the adapter run it, publish the
    answer to `s` (MSG-6). Watch the presence of connections that hold
-   something (AG-10, AG-11).
-4. Republish the class info when shared instances come and go (AG-7).
-5. On a clean end, publish the agent info `offline` (AG-4); on unregister,
+   something (AG-10, AG-11), and probe each once when the watch begins
+   (AG-13). Answer `__present__` with `true` (AG-14).
+4. After every connection but the first, give the watched connections a
+   window to show that they are there, probe the silent ones, and let go of
+   those that answered probes before and stay silent (AG-15). Run the window
+   only while connected.
+5. Republish the class info when shared instances come and go (AG-7).
+6. On a clean end, publish the agent info `offline` (AG-4); on unregister,
    clear the retained messages (AG-5).
 
 ## The client
@@ -95,6 +102,7 @@ Sections [8](protocol.md#8-clients-connection-and-presence),
    (EV-2), keep them across losses, declare again after your own reconnect
    (CL-6) and after an agent's loss (CL-10), and deliver withdrawals that
    could not be sent (CL-11).
+5. Answer an agent's probe with `__present__` (CL-12).
 
 ## Testing an implementation
 

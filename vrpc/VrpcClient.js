@@ -432,6 +432,11 @@ class VrpcClient extends EventEmitter {
           this._log.warn(`Received message from foreign domain: ${domain}`)
           return
         }
+        // an agent asks whether this connection is still there
+        if (topic === `${this._vrpcConnectionId}/__probe__`) {
+          this._answerProbe(JSON.parse(message.toString()))
+          return
+        }
         // AgentInfo message
         if (klass === '__agentInfo__') {
           const { status, hostname, version, v } = JSON.parse(
@@ -1225,6 +1230,32 @@ class VrpcClient extends EventEmitter {
     const topic = `${this._domain}/${agent}/${className}/${instance || '__static__'}/${f}`
     this._mqttPublish(topic, JSON.stringify(json))
     return this._handleAgentAnswer(json, agent)
+  }
+
+  /**
+   * Answers an agent's probe: this connection is there (protocol, section
+   * 8.3). An agent that was away from the broker cannot know whether a
+   * connection's will went out meanwhile; one that hears nothing from a
+   * connection that answers probes treats it as gone. The answer is a
+   * request without side effects, on the agent's own static topic, and
+   * waits for nothing.
+   */
+  _answerProbe (probe) {
+    const agent = probe && probe.agent
+    // the agent's name fills one topic level
+    if (typeof agent !== 'string' || agent === '' || /[/+#]/.test(agent)) return
+    const json = {
+      c: '__global__',
+      f: '__present__',
+      a: [this._vrpcClientId],
+      i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
+      s: this._vrpcConnectionId,
+      v: VRPC_PROTOCOL_VERSION
+    }
+    this._mqttPublish(
+      `${this._domain}/${agent}/__global__/__static__/__present__`,
+      JSON.stringify(json)
+    )
   }
 
   // withdraws by id on a protocol-4 agent, wherever it holds them (or, with

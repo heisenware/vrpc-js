@@ -3,9 +3,11 @@
 // The protocol's own functions answer for themselves (protocol, section
 // 16.3): a class neither lists all of them nor declares them
 const PROTOCOL = new Map([
-  // the caller's own subscriptions, and a listing
+  // the caller's own subscriptions, a listing, and the caller's answer to a
+  // probe (section 8.3)
   ['__unsubscribe__', true],
   ['__registrations__', true],
+  ['__present__', true],
   // instance lifecycle, and an end every subscriber is told of
   ['__createShared__', false],
   ['__createIsolated__', false],

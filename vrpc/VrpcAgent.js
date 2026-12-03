@@ -8,6 +8,7 @@ const jsonStringifySafe = require('json-stringify-safe')
 const VrpcAdapter = require('./VrpcAdapter')
 const SubscribeRetrier = require('./SubscribeRetrier')
 const ReconnectBackoff = require('./ReconnectBackoff')
+const PresenceCheck = require('./PresenceCheck')
 
 const VRPC_PROTOCOL_VERSION = 4
 
@@ -107,6 +108,7 @@ class VrpcAgent extends EventEmitter {
    * @param {String} [obj.version=''] The (user-defined) version of this agent
    * @param {String} [obj.mqttClientId='<generated()>'] Explicitly set the mqtt client id.
    * @param {Object} [obj.tls] TLS settings for a secure broker: `{ ca, rejectUnauthorized }`. Without it the broker's certificate is not verified (the historical behaviour); with `ca` the broker must present a chain the given certificates anchor.
+   * @param {Number} [obj.presenceWindow=90000] After the agent connected anew, the milliseconds a client connection that holds something here has to show that it is still there; one that does not is treated as gone (see the 'clientGone' event). It must fit a client's own reconnect. Only connections that answer probes (vrpc-js clients from 3.19.0) are ever judged so; 0 checks nothing.
    *
    * @example
    * const agent = new Agent({
@@ -125,11 +127,13 @@ class VrpcAgent extends EventEmitter {
     bestEffort = true,
     version = '',
     mqttClientId = null,
-    tls = null
+    tls = null,
+    presenceWindow = 90000
   } = {}) {
     super()
     this._validateDomain(domain)
     this._validateAgent(agent)
+    VrpcAgent._validatePresenceWindow(presenceWindow)
     this._username = username
     this._password = password
     this._token = token
@@ -174,6 +178,15 @@ class VrpcAgent extends EventEmitter {
     this._isolatedInstances = new Map()
     // connection ids whose presence is watched (see _watch)
     this._watched = new Set()
+    // whether they are still there after this agent was away (a will that
+    // went out meanwhile never arrives)
+    this._presence = new PresenceCheck({
+      window: presenceWindow,
+      probe: connectionId => this._probe(connectionId),
+      gone: (connectionId, { clientId }) =>
+        this._dropConnection(connectionId, { clientId }),
+      log: this._log
+    })
     // refused subscriptions (SUBACK qos=128) are retried until granted
     this._subscribeRetrier = new SubscribeRetrier({
       subscribe: (topics, options) => this._mqttSubscribe(topics, options),
@@ -266,6 +279,7 @@ class VrpcAgent extends EventEmitter {
     VrpcAdapter.off('releaseFailed', this._handleReleaseFailed)
     VrpcAdapter.off('greetFailed', this._handleGreetFailed)
     this._subscribeRetrier.cancel()
+    this._presence.stop()
     // an agent that ends executes nothing more: mqtt.js still delivers what
     // arrives while it disconnects, and only the answers would be refused
     if (this._client) this._client.removeListener('message', this._onMessage)
@@ -418,6 +432,12 @@ class VrpcAgent extends EventEmitter {
       throw new Error(
         'The agent must NOT contain any of those characters: "+", "/", "#", "*"'
       )
+    }
+  }
+
+  static _validatePresenceWindow (ms) {
+    if (typeof ms !== 'number' || !(ms >= 0)) {
+      throw new Error('The presence window must be a number of milliseconds, 0 or more')
     }
   }
 
@@ -665,6 +685,9 @@ class VrpcAgent extends EventEmitter {
         this._publishClassInfoConciseMessage(className)
       }
       this._serving = true
+      // a will that went out while this agent was away never arrives:
+      // whoever it watches shows that it is still there
+      this._presence.connected(this._watched)
       this.emit('connect')
     }
     for (const topic of batches) {
@@ -740,8 +763,9 @@ class VrpcAgent extends EventEmitter {
       })
     })
     // the subscription protocol (version 4) answers on the static topic of
-    // any class: withdraw by id, list and end registrations
-    for (const func of ['__unsubscribe__', '__registrations__', '__end__']) {
+    // any class: withdraw by id, list and end registrations - and so does a
+    // connection's answer to a probe (section 8.3)
+    for (const func of ['__unsubscribe__', '__registrations__', '__end__', '__present__']) {
       topics.push(`${this._baseTopic}/+/__static__/${func}`)
     }
     return topics
@@ -815,6 +839,13 @@ class VrpcAgent extends EventEmitter {
       // can be authorized by the broker. Content can't be checked...
       json.c = instance === '__static__' ? className : instance
       json.f = method
+
+      // whoever sends a request is there
+      if (method === '__present__' && instance === '__static__') {
+        this._handlePresent(json)
+        return
+      }
+      if (this._watched.has(json.s)) this._presence.heard(json.s)
 
       // what a lifecycle call works on, as it was before the call
       const named = Array.isArray(json.a) ? json.a[0] : undefined
@@ -903,6 +934,30 @@ class VrpcAgent extends EventEmitter {
     this._watched.add(connectionId)
     this._mqttSubscribe(`${connectionId}/__clientInfo__`)
     this._log.debug(`Tracking lifetime of client: ${connectionId}`)
+    // whether it answers probes: only one that does can show, after this
+    // agent was away, that it is still there
+    this._presence.watch(connectionId)
+  }
+
+  // asks a connection to show that it is there (protocol, section 8.3)
+  _probe (connectionId) {
+    this._mqttPublish(
+      `${connectionId}/__probe__`,
+      JSON.stringify({ agent: this._agent, v: VRPC_PROTOCOL_VERSION })
+    )
+  }
+
+  // a connection answered a probe: it is there, and it answers probes
+  _handlePresent (json) {
+    if (this._watched.has(json.s)) {
+      const [clientId] = Array.isArray(json.a) ? json.a : []
+      this._presence.heard(json.s, {
+        present: true,
+        clientId: typeof clientId === 'string' ? clientId : undefined
+      })
+    }
+    json.r = true
+    this._mqttPublish(json.s, VrpcAgent._stringifySafely(VrpcAgent._answer(json)))
   }
 
   _handleClientInfoMessage (topic, json) {
@@ -911,34 +966,44 @@ class VrpcAgent extends EventEmitter {
     // so ending one connection never touches others sharing its identity.
     const connectionId = topic.slice(0, -15) // /__clientInfo__ = 15
     if (json.status === 'offline') {
-      VrpcAdapter._unregisterClient(connectionId)
-      const entry = this._isolatedInstances.get(connectionId)
-      this._isolatedInstances.delete(connectionId)
-      if (entry) {
-        entry.forEach(instanceId => {
-          const known = VrpcAdapter._instances.get(instanceId)
-          const json = {
-            c: known && known.className,
-            f: '__delete__',
-            a: [instanceId],
-            s: VrpcAdapter.LOCAL_SENDER
-          }
-          VrpcAdapter._call(json)
-          if (json.r) {
-            // gone like a remote delete: no request topic outlives it
-            this._unsubscribeMethodsOfDeletedInstance(known.className, instanceId)
-            this._log.debug(`Auto-deleted isolated instance: ${instanceId}`)
-          }
-        })
-      }
-      // a connection id is kept across reconnects: whatever the connection
-      // holds after it comes back is watched afresh
-      this._watched.delete(connectionId)
-      this._mqttUnsubscribe(`${connectionId}/__clientInfo__`)
-      // clientId: the identity-derived id shared by all connections of one
-      // identity (undefined for clients < 3.8.0)
-      this.emit('clientGone', connectionId, { clientId: json.clientId })
+      this._dropConnection(connectionId, { clientId: json.clientId })
     }
+  }
+
+  /**
+   * A connection is gone, as its will says or, after this agent was away,
+   * its silence (section 8.3): its subscriptions end, its isolated
+   * instances go, and so does the watch.
+   */
+  _dropConnection (connectionId, { clientId }) {
+    VrpcAdapter._unregisterClient(connectionId)
+    const entry = this._isolatedInstances.get(connectionId)
+    this._isolatedInstances.delete(connectionId)
+    if (entry) {
+      entry.forEach(instanceId => {
+        const known = VrpcAdapter._instances.get(instanceId)
+        const json = {
+          c: known && known.className,
+          f: '__delete__',
+          a: [instanceId],
+          s: VrpcAdapter.LOCAL_SENDER
+        }
+        VrpcAdapter._call(json)
+        if (json.r) {
+          // gone like a remote delete: no request topic outlives it
+          this._unsubscribeMethodsOfDeletedInstance(known.className, instanceId)
+          this._log.debug(`Auto-deleted isolated instance: ${instanceId}`)
+        }
+      })
+    }
+    // a connection id is kept across reconnects: whatever the connection
+    // holds after it comes back is watched afresh
+    this._watched.delete(connectionId)
+    this._presence.forget(connectionId)
+    this._mqttUnsubscribe(`${connectionId}/__clientInfo__`)
+    // clientId: the identity-derived id shared by all connections of one
+    // identity (undefined for clients < 3.8.0)
+    this.emit('clientGone', connectionId, { clientId })
   }
 
   _registerIsolatedInstance (instanceId, connectionId) {
@@ -1000,6 +1065,8 @@ class VrpcAgent extends EventEmitter {
   _handleClose () {
     // the next connection prepares and announces itself afresh
     this._serving = false
+    // an agent that cannot hear judges no one's presence
+    this._presence.disconnected()
     this.emit('close')
   }
 
@@ -1074,10 +1141,12 @@ class VrpcAgent extends EventEmitter {
 /**
  * Event 'clientGone'
  *
- * Emitted when a tracked VRPC client connection ended. Listeners receive
- * the connection id (unique per VrpcClient instance) and an info object
- * whose `clientId` is the identity-derived id shared by all connections
- * of one identity (undefined for clients < 3.8.0).
+ * Emitted when a tracked VRPC client connection ended: its will arrived,
+ * or, after the agent was away from the broker, it did not show itself
+ * within the presence window (see the `presenceWindow` option). Listeners
+ * receive the connection id (unique per VrpcClient instance) and an info
+ * object whose `clientId` is the identity-derived id shared by all
+ * connections of one identity (undefined for clients < 3.8.0).
  *
  * @event VrpcAgent#clientGone
  * @type {String} connectionId

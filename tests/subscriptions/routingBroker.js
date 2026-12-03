@@ -66,6 +66,17 @@ class RoutingBroker {
     }
   }
 
+  /**
+   * Breaks every connection as a broker that restarts does: no will goes
+   * out. Retained messages stay, as at a broker that persists them.
+   */
+  restart () {
+    for (const connection of this._connections) {
+      connection.will = null
+      connection.socket.destroy()
+    }
+  }
+
   publishedOn (pattern) {
     return this.published.filter(({ topic }) =>
       RoutingBroker.matches(pattern, topic)

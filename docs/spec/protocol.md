@@ -162,9 +162,11 @@ characters on every start. Name agents explicitly in production.
 | `__agentInfo__` | third level | agent info (section 7.2) |
 | `__classInfo__`, `__classInfoConcise__` | fourth level | class info (section 7.3) |
 | `__clientInfo__` | fourth level, under a connection id | presence (section 8.2) |
+| `__probe__` | fourth level, under a connection id | an agent asks whether the connection is still there (section 8.3) |
 | `__createShared__`, `__createIsolated__`, `__delete__` | function level | instance lifecycle (section 10) |
 | `__callAll__`, `__callMatching__` | function level | calling every instance of a class, or those a selection names (section 11) |
 | `__unsubscribe__`, `__registrations__`, `__end__` | function level | withdrawing, listing and ending registrations (section 12) |
+| `__present__` | function level | a connection answers a probe (section 8.3) |
 | `__f__…` | argument value | a one-shot callback (section 9.3) |
 | `__e__…` | argument value | a subscription id (section 12.2) |
 | `__p__…` | answer value | a promise (section 9.4) |
@@ -181,10 +183,11 @@ characters on every start. Name agents explicitly in production.
 | `<connectionId>` | 3 | agent | no | answers, promise answers, one-shot callbacks |
 | `<connectionId>/<topicId>` | 4 | agent | no | events and ended notices of a subscription |
 | `<connectionId>/__clientInfo__` | 4 | client; the broker for its will | no | presence |
+| `<connectionId>/__probe__` | 4 | agent | no | a probe |
 
 A topic's last level tells messages of the same depth apart: a class info
 topic ends in `__classInfo__` or `__classInfoConcise__`, a presence topic in
-`__clientInfo__`.
+`__clientInfo__`, a probe in `__probe__`.
 
 ## 6. Messages
 
@@ -257,6 +260,7 @@ An agent publishes the answer to a request to the request's `s`.
 | event (section 12.4) | the topic its subscription id names | `a` (the event's arguments), `i` (the subscription id), `v` |
 | ended notice (section 12.8) | the topic its subscription id names | `i` (the subscription id), `end`, `v` |
 | undeliverable notice (CALL-10, EV-22) | where the callback or the event would have gone | `i` (the callback or subscription id), `e`, `v` |
+| probe (section 8.3) | `<connectionId>/__probe__` | `agent`, `v` |
 
 ## 7. Agents: serving and announcing
 
@@ -402,6 +406,55 @@ secret keeps a connection id from being guessed.
 
 *In vrpc-js:* agents also watch the creators of shared instances and report
 every departed connection as the `clientGone` event.
+
+### 8.3 Presence after a reconnect
+
+An agent that is away from the broker does not hear the wills that go out
+meanwhile, and a broker that restarts publishes none for the connections it
+lost. So after it connected anew, an agent checks whether the connections it
+watches are still there. A connection shows that it is there by any request;
+the agent asks those that stay silent with a probe.
+
+```json
+{ "agent": "press-7", "v": 4 }
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `agent` | string | the name of the agent that asks |
+| `v` | number | the agent's protocol version |
+
+- **AG-13.** An agent SHOULD probe a connection when it starts to watch it
+  (AG-10), on `<connectionId>/__probe__`: the answer tells that the
+  connection answers probes.
+- **CL-12.** A client SHOULD answer a probe with a request for `__present__`
+  to the agent the probe names, on
+  `<domain>/<agent>/__global__/__static__/__present__`, with its `clientId`
+  (section 8.2) as the only argument, or none. It MUST ignore a probe whose
+  `agent` is not one topic level, and need not wait for the answer.
+- **AG-14.** An agent MUST answer a request for `__present__` on the static
+  topic of any class with `true`. The request changes nothing (META-3).
+- **AG-15.** After every connection but its first, an agent that probes
+  SHOULD give each connection it watches a window to show that it is there:
+  any request whose `s` is the connection does. It SHOULD probe the
+  connections that have not shown themselves, at once and again within the
+  window. When the window runs out, the agent MUST treat a connection that
+  has answered a probe before and has not shown itself as if its presence
+  said `offline` (AG-11). It MUST NOT treat so a connection that never
+  answered a probe: it cannot tell a client that does not answer from one
+  that is gone. The window runs only while the agent is connected, and opens
+  anew on its next connection; it SHOULD be long enough for a client's own
+  reconnect.
+
+A broker that refuses a client's `__present__`, or an agent's probe, keeps
+that connection from ever being judged by the window: it is watched as
+before, by its will alone.
+
+*In vrpc-js:* agents from 3.19.0 probe and clients from 3.19.0 answer. The
+window is the agent's `presenceWindow` option, 90 seconds by default (0 checks
+nothing), with probes at once and after a third and two thirds of it. A
+connection the window lets go of is reported as `clientGone`, with the
+`clientId` its last answer named.
 
 ## 9. Calls
 
@@ -987,6 +1040,11 @@ Agents of any version publish answers to a request's `s` and events to the
 topic a subscription id names, so a client of version 4 reaches all of them
 with the subscriptions of CL-2.
 
+Probes (section 8.3) came to version 4 with vrpc-js 3.19.0 and need no
+version of their own: an agent learns from a connection's answer that it
+answers probes and never judges one that does not, and a client that does
+not know probes ignores them, as it ignores every message it cannot place.
+
 Clients before vrpc-js 3.18 subscribe `<connectionId>/#` (CL-2). A broker
 that judges subscriptions by their filter refuses it (SEC-4), and such a
 client receives no answer there.
@@ -1007,7 +1065,8 @@ topics. The protocol is built so that topic permissions mean something.
   topic (MSG-1), so a broker that permits a client to publish only certain
   request topics confines it to those contexts and functions.
 - **SEC-2.** An agent publishes only to its sender's topics: answers to the
-  request's `s`, events to the topic a subscription id names. Since `s` comes
+  request's `s`, events to the topic a subscription id names, probes to the
+  connections it watches. Since `s` comes
   from the payload, an agent MUST accept only a connection id of its own
   domain - three levels, none empty or a wildcard, the last not
   `__agentInfo__` (MSG-2) - and only subscription ids under it (EV-1).
@@ -1044,7 +1103,8 @@ topics. The protocol is built so that topic permissions mean something.
   holds no class info for, a function the class does not declare. A
   subscription is declared by a call of its event function (section 12.3),
   so such a client subscribes only where the event function is declared;
-  it withdraws with `__unsubscribe__` anywhere.
+  it withdraws with `__unsubscribe__`, and answers probes with
+  `__present__`, anywhere.
 
 A broker policy that follows these rules:
 
@@ -1070,8 +1130,13 @@ credential a broker can rely on.
 ## 15. Known limitations
 
 - **Presence is not retained.** An agent that is disconnected when a
-  client's will goes out never learns that the client left: that client's
-  isolated instances and subscriptions stay on the agent until it restarts.
+  client's will goes out never hears it, and a broker that restarts
+  publishes no will at all. An agent checks the connections it watches once
+  it is back (section 8.3), but it can let go only of a connection that
+  answers probes. One that does not - vrpc-js before 3.19.0, the clients in
+  other languages at the time of writing, a broker that refuses the answer -
+  keeps its isolated instances and subscriptions on the agent until the
+  agent restarts.
 - **QoS 0 loses messages.** A lost request or answer surfaces only as the
   caller's timeout.
 - **Unreachable requests are not answered.** A request for an instance that
@@ -1175,7 +1240,7 @@ JSDoc's tag for the same promise, `@nosideeffects`.
 
   | Function | Side effects |
   | --- | --- |
-  | `__registrations__`, `__unsubscribe__` | none: a listing, the caller's own subscriptions |
+  | `__registrations__`, `__unsubscribe__`, `__present__` | none: a listing, the caller's own subscriptions, the caller's presence |
   | `__createShared__`, `__createIsolated__`, `__delete__` | yes: an instance's life |
   | `__end__` | yes: it ends a registration for every subscriber (EV-20) |
   | `__callAll__`, `__callMatching__` | yes: the function they call travels in the payload (ALL-1), out of sight of a broker that reads topics |

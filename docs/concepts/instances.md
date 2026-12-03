@@ -143,10 +143,13 @@ This includes a client that only loses its network for a moment: when it
 reconnects, its isolated instances are gone, and it creates them again if it
 needs them. Shared instances are never deleted because a client went.
 
-One gap remains: an agent that is itself disconnected at the moment a
-client's will goes out never learns that the client left, and keeps that
-client's isolated instances until it restarts (see the specification's
-[known limitations](../spec/protocol.md#15-known-limitations)).
+An agent that is itself disconnected at the moment a client's will goes
+out does not hear it. Once it is back, it gives every connection it watches
+a window to show that it is still there (the agent's `presenceWindow`, 90
+seconds by default), probes the silent ones, and deletes the isolated
+instances of a connection that stays silent. Clients before 3.19.0 do not
+answer probes: their isolated instances stay until the agent restarts (see
+the specification's [presence after a reconnect](../spec/protocol.md#83-presence-after-a-reconnect)).
 
 ## Instances across agent restarts
 

@@ -52,6 +52,7 @@ however and from wherever the agent is started
     - [.version] <code>String</code> <code> = &#x27;&#x27;</code> - The (user-defined) version of this agent
     - [.mqttClientId] <code>String</code> <code> = &#x27;&lt;generated()&gt;&#x27;</code> - Explicitly set the mqtt client id.
     - [.tls] <code>Object</code> - TLS settings for a secure broker: `{ ca, rejectUnauthorized }`. Without it the broker's certificate is not verified (the historical behaviour); with `ca` the broker must present a chain the given certificates anchor.
+    - [.presenceWindow] <code>Number</code> <code> = 90000</code> - After the agent connected anew, the milliseconds a client connection that holds something here has to show that it is still there; one that does not is treated as gone (see the 'clientGone' event). It must fit a client's own reconnect. Only connections that answer probes (vrpc-js clients from 3.19.0) are ever judged so; 0 checks nothing.
 
 **Example**  
 ```js
@@ -208,10 +209,12 @@ mqtt.Client#end(), this event is emitted once the callback returns.
 ### "clientGone"
 Event 'clientGone'
 
-Emitted when a tracked VRPC client connection ended. Listeners receive
-the connection id (unique per VrpcClient instance) and an info object
-whose `clientId` is the identity-derived id shared by all connections
-of one identity (undefined for clients < 3.8.0).
+Emitted when a tracked VRPC client connection ended: its will arrived,
+or, after the agent was away from the broker, it did not show itself
+within the presence window (see the `presenceWindow` option). Listeners
+receive the connection id (unique per VrpcClient instance) and an info
+object whose `clientId` is the identity-derived id shared by all
+connections of one identity (undefined for clients < 3.8.0).
 
 **Kind**: event emitted by [<code>VrpcAgent</code>](#VrpcAgent)  
 

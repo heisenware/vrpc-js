@@ -57,8 +57,15 @@ VRPC acts on it:
   reason `instanceGone`; create it again and subscribe again.
 
 An agent that is itself disconnected when a client's will goes out misses
-it and keeps that client's isolated instances and subscriptions until it
-restarts.
+it, and a broker that restarts sends no wills at all. So after every
+reconnect an agent gives the clients it watches a window to show that they
+are still there - any request does, and the agent probes the silent ones -
+and treats a client that stays silent as gone (`clientGone`). The window is
+the agent's `presenceWindow` option, 90 seconds by default; keep it longer
+than your clients need to reconnect themselves, because a client judged gone
+loses its isolated instances. Only clients from 3.19.0 answer probes: an
+older one is never judged, and keeps its isolated instances and
+subscriptions on the agent until the agent restarts.
 
 ## Logging
 
