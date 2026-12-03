@@ -15,6 +15,13 @@ dependency you install yourself:
 npm install @heisenware/storage
 ```
 
+Storage 1.x and later majors are both supported. They lay out their files
+differently: a directory written by storage 1.x is upgraded to the newer
+layout when the persistor opens it, so moving the dependency forward
+forgets no record. Where the directory holds a record in both layouts, the
+newer file wins and the older is set aside as `<file>.superseded`; a file
+the upgrade cannot read is named in a warning.
+
 Create it right after the agent, restore, and only then serve:
 
 ```javascript

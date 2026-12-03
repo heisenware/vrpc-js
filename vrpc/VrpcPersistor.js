@@ -36,6 +36,7 @@ SOFTWARE.
 */
 
 const VrpcAdapter = require('./VrpcAdapter')
+const upgradeStorage = require('./storageUpgrade')
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -57,7 +58,9 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
  * @requires @heisenware/storage - This peer dependency must be installed.
  * Storage 1.x (synchronous constructor) and >= 2.x (async `Storage.open`)
  * are both supported; the layer is opened lazily and every operation waits
- * for it.
+ * for it. A directory storage 1.x wrote is upgraded to the layout of a
+ * later storage before it is opened, so moving the dependency forgets no
+ * record.
  */
 class VrpcPersistor {
   /**
@@ -326,6 +329,10 @@ class VrpcPersistor {
           )
         )
       })
+
+      // a directory storage 1.x wrote is invisible to a later storage: it
+      // is upgraded first, or every persisted instance would be forgotten
+      await upgradeStorage({ Storage, dir: this._dir, log: this._log })
 
       // storage >= 2 constructs through the async factory only; 1.x has a
       // synchronous constructor. No watcher: this persistor is the sole
