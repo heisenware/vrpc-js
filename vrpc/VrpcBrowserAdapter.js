@@ -40,6 +40,7 @@ const EventEmitter = require('events')
 const { nanoid } = require('nanoid')
 const Registrations = require('./Registrations')
 const NamePattern = require('./namePattern')
+const wireError = require('./wireError')
 
 // A runtime without dispose symbols (older browsers, Node before 18.18 /
 // 20.4) gets Node's own stand-ins from the symbol registry, so a class file
@@ -244,7 +245,10 @@ class VrpcAdapter {
     const obj = isIsolated
       ? VrpcAdapter._handleCreateIsolated(json)
       : VrpcAdapter._handleCreateShared(json)
-    if (json.e) throw new Error(json.e)
+    if (json.e) {
+      const { message, cause } = json.e
+      throw new Error(message, { cause })
+    }
     return obj
   }
 
@@ -416,12 +420,7 @@ class VrpcAdapter {
 
   // an error as it travels: `{ message, cause? }`, whatever was thrown
   static _error (err) {
-    if (err && typeof err === 'object' && 'message' in err) {
-      const e = { message: String(err.message) }
-      if (err.cause !== undefined) e.cause = err.cause
-      return e
-    }
-    return { message: String(err) }
+    return wireError(err)
   }
 
   /**

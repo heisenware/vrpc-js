@@ -44,6 +44,7 @@ const EventEmitter = require('events')
 const { nanoid } = require('nanoid')
 const Registrations = require('./Registrations')
 const NamePattern = require('./namePattern')
+const wireError = require('./wireError')
 
 // Node before 18.18 / 20.4 has no dispose symbols, and a class's
 // [Symbol.asyncDispose]() would become a method named 'undefined'. Node's
@@ -724,12 +725,7 @@ class VrpcAdapter {
 
   // an error as it travels: `{ message, cause? }`, whatever was thrown
   static _error (err) {
-    if (err && typeof err === 'object' && 'message' in err) {
-      const e = { message: String(err.message) }
-      if (err.cause !== undefined) e.cause = err.cause
-      return e
-    }
-    return { message: String(err) }
+    return wireError(err)
   }
 
   /**
@@ -810,8 +806,7 @@ class VrpcAdapter {
       })
       json.r = instanceId
     } catch (err) {
-      const { message, cause } = err
-      json.e = { message, cause }
+      json.e = VrpcAdapter._error(err)
     }
     return instance
   }
@@ -847,8 +842,7 @@ class VrpcAdapter {
         instance: instanceId
       })
     } catch (err) {
-      const { message, cause } = err
-      json.e = { message, cause }
+      json.e = VrpcAdapter._error(err)
     }
     return instance
   }
@@ -931,8 +925,7 @@ class VrpcAdapter {
         )
       )
     } catch (err) {
-      const { message, cause } = err
-      json.e = { message, cause }
+      json.e = VrpcAdapter._error(err)
     }
   }
 
@@ -1010,8 +1003,7 @@ class VrpcAdapter {
         VrpcAdapter._contextKey(json.c, isStatic)
       )
     } catch (err) {
-      const { message, cause } = err
-      json.e = { message, cause }
+      json.e = VrpcAdapter._error(err)
     }
   }
 
@@ -1033,8 +1025,7 @@ class VrpcAdapter {
         by
       )
     } catch (err) {
-      const { message, cause } = err
-      json.e = { message, cause }
+      json.e = VrpcAdapter._error(err)
     }
   }
 
@@ -1064,8 +1055,7 @@ class VrpcAdapter {
         VrpcAdapter._handlePromise(json, disposed.then(() => ended))
       } else json.r = ended
     } catch (err) {
-      const { message, cause } = err
-      json.e = { message, cause }
+      json.e = VrpcAdapter._error(err)
     }
   }
 
@@ -1074,8 +1064,7 @@ class VrpcAdapter {
     try {
       VrpcAdapter._assertOwner(VrpcAdapter._instances.get(json.c), json, json.c)
     } catch (err) {
-      const { message, cause } = err
-      json.e = { message, cause }
+      json.e = VrpcAdapter._error(err)
       return
     }
     // special case: removeAllListeners withdraws the caller's subscriptions
@@ -1138,8 +1127,7 @@ class VrpcAdapter {
           this._handlePromise(json, value)
         } else json.r = value
       } catch (err) {
-        const { message, cause } = err
-        json.e = { message, cause }
+        json.e = VrpcAdapter._error(err)
       }
       return
     }
@@ -1173,8 +1161,7 @@ class VrpcAdapter {
         this._handlePromise(json, ret)
       } else json.r = ret
     } catch (err) {
-      const { message, cause } = err
-      json.e = { message, cause }
+      json.e = VrpcAdapter._error(err)
     }
   }
 

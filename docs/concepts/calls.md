@@ -134,6 +134,13 @@ A call fails with an `Error` when:
 | no answer came in time | `Function call "<context>::<function>()" on agent "<agent>" timed out (> <ms> ms)` |
 | the answer can no longer arrive | `Function call "<context>::<function>()" on agent "<agent>" lost its answer: <reason>` |
 
+What a function throws need not be an `Error`. A string arrives as the
+message, and so does the `message` of any object that carries one. An object
+without a message - `{ statusCode: 503 }`, as some libraries reject with -
+arrives as its own fields in compact JSON, `[vrpc ...]: {"statusCode":503}`:
+one level deep (a nested object lends its message, or is named `"[Object]"`)
+and at most 300 characters long.
+
 A call to an instance that does not exist, or to a static function the class
 does not list, reaches no agent at all: the agent does not listen on such a
 topic. It fails with the timeout.

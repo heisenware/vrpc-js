@@ -1,6 +1,7 @@
 'use strict'
 
 const EventEmitter = require('events')
+const wireError = require('./wireError')
 
 // Node before 18.18 / 20.4 and older browsers have no dispose symbols: the
 // registry's stand-ins, as the adapters install them
@@ -744,7 +745,9 @@ class Registrations {
             }),
           err =>
             this._ended(reg, {
-              reason: (err && err.message) || String(err),
+              // what the failure says, read as an answer's error is; an
+              // Error whose message says nothing is told by its name
+              reason: wireError(err).message || String(err),
               by: 'source',
               failed: true
             })

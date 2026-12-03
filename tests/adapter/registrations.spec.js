@@ -971,6 +971,35 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         ])
       })
 
+      // the reason of a failed end, whatever the source rejected with
+      const failedEnd = async (n, failure) => {
+        const { instance, obj } = create('Source')
+        const first = subscribe(instance, 'onData', [id(A, n), 'ch'], A, 4)
+        obj.gate()
+        await answer(first)
+        obj.end.reject(failure)
+        await flush()
+        const notices = noticesOn(id(A, n))
+        expect(notices).to.have.length(1)
+        expect(notices[0]).to.include({ by: 'source', failed: true, context: instance })
+        return notices[0].reason
+      }
+
+      it('tells a failed end with its reason when the source rejected with no Error', async () => {
+        expect(await failedEnd(73, { statusCode: 503 })).to.equal('{"statusCode":503}')
+        expect(await failedEnd(74, { message: 'x' })).to.equal('x')
+        expect(await failedEnd(75, 'out of paper')).to.equal('out of paper')
+        // an object String() cannot convert is told as well
+        expect(
+          await failedEnd(76, Object.assign(Object.create(null), { statusCode: 503 }))
+        ).to.equal('{"statusCode":503}')
+      })
+
+      it('tells a failed end by the name of an Error whose message says nothing', async () => {
+        expect(await failedEnd(77, new Error(''))).to.equal('Error')
+        expect(await failedEnd(78, new TypeError())).to.equal('TypeError')
+      })
+
       it('ends a registration for all on __end__ and says who', () => {
         const { instance, obj } = create('Gauge')
         subscribe(instance, 'onValue', [id(A, 72), 'F'], A, 4)

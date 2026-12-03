@@ -41,6 +41,11 @@ class Thing extends EventEmitter {
 
   boom () { throw new Error('boom') }
 
+  // fail with what a test left on the instance, which need not be an Error
+  refuse () { throw this.reason }
+
+  async decline () { throw this.reason }
+
   big () { return 10n }
 
   _secret () { return 'hidden' }
@@ -53,6 +58,7 @@ class Thing extends EventEmitter {
   tick (value) {
     if (this._tick) this._tick(value)
   }
+
   // calls a one-shot callback with what it is given, or a BigInt
   reply (callback, value) {
     callback(value === 'big' ? 10n : value)
@@ -219,6 +225,57 @@ for (const [name, Agent, Adapter, register] of AGENTS) {
           i: first.r,
           v: 4
         })
+      })
+
+      it('carries what a person can read of a failure that is no Error (MSG-7)', async () => {
+        const id = unique('t')
+        const real = await createShared('Thing', id)
+        const failures = [
+          [{ statusCode: 503 }, '{"statusCode":503}'],
+          [{ message: 'x' }, 'x'],
+          ['out of paper', 'out of paper']
+        ]
+        for (const [reason, message] of failures) {
+          real.reason = reason
+          const thrown = await request(`Thing/${id}/refuse`, { a: [] })
+          expect(thrown).to.deep.equal({ e: { message }, i: thrown.i, v: 4 })
+          const first = await request(`Thing/${id}/decline`, { a: [] })
+          expect(await answerTo(first.r)).to.deep.equal({
+            e: { message },
+            i: first.r,
+            v: 4
+          })
+        }
+      })
+
+      it('rejects a client\'s call with the reason, whatever the function failed with (MSG-7)', async () => {
+        const client = new VrpcClient({ domain: DOMAIN, broker: broker.url, timeout: 3000, log: quiet })
+        await client.connect()
+        try {
+          const id = unique('why')
+          const proxy = await client.create({ agent: AGENT, className: 'Thing', instance: id })
+          const real = Adapter.getInstance(id)
+          const failure = call => call.then(() => null, err => err)
+          const failures = [
+            [{ statusCode: 503 }, '{"statusCode":503}'],
+            [{ message: 'x' }, 'x'],
+            ['out of paper', 'out of paper'],
+            [new Error('nope', { cause: { code: 7 } }), 'nope', { code: 7 }]
+          ]
+          for (const [reason, message, cause] of failures) {
+            real.reason = reason
+            const thrown = await failure(proxy.refuse())
+            expect(thrown).to.be.an('error')
+            expect(thrown.message).to.equal(`[vrpc ${AGENT}-${id}-refuse]: ${message}`)
+            expect(thrown.cause).to.deep.equal(cause)
+            const rejected = await failure(proxy.decline())
+            expect(rejected).to.be.an('error')
+            expect(rejected.message).to.equal(`[vrpc ${AGENT}-${id}-decline]: ${message}`)
+            expect(rejected.cause).to.deep.equal(cause)
+          }
+        } finally {
+          await client.end()
+        }
       })
 
       it('is an error when JSON cannot carry the result (MSG-8)', async () => {

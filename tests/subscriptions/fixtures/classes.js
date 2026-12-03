@@ -84,11 +84,14 @@ class Topics {
     return this._emitter.listenerCount(topic)
   }
 
+  // ends a topic, or fails it: with an Error of the text given, or with
+  // whatever else a test hands it
   endTopic (topic, failure) {
     const end = this._ends.get(topic)
     if (!end) return false
     this._emitter.removeAllListeners(topic)
-    if (failure) end.reject(new Error(failure))
+    if (typeof failure === 'string') end.reject(new Error(failure))
+    else if (failure) end.reject(failure)
     else end.resolve()
     return true
   }

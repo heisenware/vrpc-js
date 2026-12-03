@@ -415,6 +415,18 @@ describe('subscriptions between a client and an agent (protocol 4)', function ()
       expect(ended[0][3]).to.include({ failed: true })
     })
 
+    it('tells a failure with its reason when the source rejected with no Error', async () => {
+      const client = await newClient()
+      const { proxy, real } = await create(client, 'Topics')
+      const ended = []
+      client.on('ended', (...args) => ended.push(args))
+      await proxy.onMessage(() => {}, 'line/refused')
+      real.endTopic('line/refused', { statusCode: 503 })
+      await until(() => ended.length === 1)
+      expect(ended[0][1]).to.equal('{"statusCode":503}')
+      expect(ended[0][3]).to.include({ failed: true })
+    })
+
     it('tells every subscriber who ended a registration', async () => {
       const one = await newClient()
       const two = await newClient()
