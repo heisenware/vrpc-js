@@ -163,6 +163,16 @@ class VrpcAdapter {
     obj,
     { className, instance, jsdocPath, onlyPublic = true, meta: declared = null } = {}
   ) {
+    // the instance's name is no class's, and the class's name no instance's
+    VrpcAdapter._assertInstanceName(instance)
+    if (!VrpcAdapter._functionRegistry.has(className)) {
+      if (className === instance) {
+        throw new Error(
+          `Invalid instance name: ${JSON.stringify(instance)} is the name of a class`
+        )
+      }
+      VrpcAdapter._assertClassName(className)
+    }
     let docs = null
     if (jsdocPath) {
       const from = caller()
@@ -383,6 +393,7 @@ class VrpcAdapter {
       ...staticFunctions,
       ...memberFunctions
     ])
+    VrpcAdapter._assertClassName(Klass.name)
     VrpcAdapter._functionRegistry.set(Klass.name, {
       Klass,
       withNew,
@@ -761,6 +772,11 @@ class VrpcAdapter {
    * An instance name is one topic level of its own: a non-empty string
    * without `/`, `+`, `#` or `*` (which would read as a pattern), and never
    * `__static__`, which stands for the class in a request topic.
+   *
+   * Nor is it the name of a class: a request names its context by one level
+   * of its topic, and a class of that name would take every request meant
+   * for the instance - one on `<agent>/Other/Auth/<function>` would call a
+   * static function of `Auth`, though a broker authorized class `Other`.
    */
   static _assertInstanceName (name) {
     if (
@@ -770,6 +786,20 @@ class VrpcAdapter {
       name === '__static__'
     ) {
       throw new Error(`Invalid instance name: ${JSON.stringify(name)}`)
+    }
+    if (VrpcAdapter._functionRegistry.has(name)) {
+      throw new Error(
+        `Invalid instance name: ${JSON.stringify(name)} is the name of a class`
+      )
+    }
+  }
+
+  // a class never takes the name of an instance (see _assertInstanceName)
+  static _assertClassName (name) {
+    if (VrpcAdapter._instances.has(name)) {
+      throw new Error(
+        `Cannot register class ${JSON.stringify(name)}: an instance has that name`
+      )
     }
   }
 

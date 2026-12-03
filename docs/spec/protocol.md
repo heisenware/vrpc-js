@@ -143,9 +143,14 @@ reported as an `error` event.
   contain `/`, `+` or `#`. They MUST NOT have the form `__<word>__` unless
   this document defines that name.
 - **TOP-4.** An instance name MUST be a non-empty string without `/`, `+`,
-  `#` or `*`, and MUST NOT be `__static__`. An agent MUST refuse to create an
-  instance under any other name (INST-2). (`*` would read as a pattern,
-  ALL-5.)
+  `#` or `*`, and MUST NOT be `__static__`, nor the name of a class the agent
+  offers. An agent MUST refuse to create an instance under any other name
+  (INST-2), and MUST NOT offer a class under the name of an instance it
+  holds. (`*` would read as a pattern, ALL-5. A request names its context
+  by one topic level, so a class of an instance's name would take the
+  requests meant for the instance: one on `<agent>/Lamp/Switch/<function>`
+  would reach a static function of class `Switch`, though a broker
+  authorized class `Lamp`, SEC-1.) Names are case-sensitive, as topics are.
 
 *In vrpc-js:* an agent created without a name is named
 `<user>-<installationId>@<hostname>-<platform>-js`, the installation id a

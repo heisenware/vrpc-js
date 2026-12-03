@@ -33,8 +33,10 @@ const draft = await client.create({
 ```
 
 The constructor arguments travel as JSON. An instance name is one MQTT topic
-level: a non-empty string without `/`, `+` or `#`, and not `__static__`.
-Without a name, the client makes up a random one.
+level: a non-empty string without `/`, `+`, `#` or `*`, not `__static__`, and
+not the name of a class the agent offers (names are case-sensitive: `press`
+is fine beside a class `Press`). Without a name, the client makes up a
+random one.
 
 ## Creating an instance that exists
 
