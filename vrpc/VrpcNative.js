@@ -54,6 +54,9 @@ class VrpcNative {
   constructor (adapter) {
     this._adapter = adapter
     this._eventEmitter = new EventEmitter()
+    // numbers the one-shot callbacks of every call this object makes, so no
+    // two that wait at once share an id: proxy classes and callStatic alike
+    this._invokeId = 0
 
     // register callback handler
     this._adapter.onCallback(data => {
@@ -84,8 +87,8 @@ class VrpcNative {
     }
     const eventEmitter = this._eventEmitter
     const adapter = this._adapter
+    const nextInvokeId = () => this._invokeId++ % Number.MAX_SAFE_INTEGER
 
-    let invokeId = 0
     let proxyId = 0
     const classId = nanoid(4)
 
@@ -121,8 +124,7 @@ class VrpcNative {
               }
             })
           } else {
-            const id = `__f__${context}-${functionName}-${i}-${invokeId++ %
-              Number.MAX_SAFE_INTEGER}`
+            const id = `__f__${context}-${functionName}-${i}-${nextInvokeId()}`
             wrapped.push(id)
             eventEmitter.once(id, a => {
               try {
@@ -304,8 +306,8 @@ class VrpcNative {
             }
           })
         } else {
-          const id = `__f__${className}-${functionName}-${i}-${invokeId++ %
-            Number.MAX_SAFE_INTEGER}`
+          const n = this._invokeId++ % Number.MAX_SAFE_INTEGER
+          const id = `__f__${className}-${functionName}-${i}-${n}`
           wrapped.push(id)
           this._eventEmitter.once(id, a => {
             try {
