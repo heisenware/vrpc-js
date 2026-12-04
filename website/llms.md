@@ -20,6 +20,15 @@ The broker is the only thing to run.
   `delete(instance, { agent, className })`,
   `callStatic({ agent, className, functionName, args })`,
   `callAll({ agent, className, functionName, args })`.
+- TypeScript types and the documentation ship with the package:
+  `node_modules/vrpc/index.d.ts` and `node_modules/vrpc/docs/` (Markdown,
+  start at `docs/README.md`). `import { VrpcClient } from 'vrpc'` and
+  `require('vrpc')` both work; `client.create<Thermostat>(...)` answers a
+  typed proxy.
+- A client stops listening with `client.unsubscribe(handler)` - the function
+  it subscribed -, and leaves with `await client.end()`. A function that
+  clients listen to is named `on` followed by a capital letter (`onReading`)
+  and returns a registration, `{ [Symbol.dispose]: () => ..., greet }`.
 - Without a `broker` option, agent and client connect to the public test
   broker `mqtts://broker.hivemq.com:8883`. Anybody can read what travels
   there, and it is at times slow: a call that gets no answer within 12 s fails

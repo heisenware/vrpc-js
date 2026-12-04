@@ -181,4 +181,6 @@ Stop the agent with Ctrl+C, and clients learn at once that it went offline.
   registration can do.
 - [Persisting instances](guides/persistence.md) - keep instances across
   agent restarts.
+- [VRPC in TypeScript](guides/typescript.md) - typed proxies, ES modules
+  and bundlers.
 - The [API reference](reference/README.md).

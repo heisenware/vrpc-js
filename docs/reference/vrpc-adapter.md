@@ -267,7 +267,7 @@ instantiated
     - [.instance] <code>String</code> - Name of the created instance. If not
 provided an id will be generated
     - [.args] <code>Array</code> - Positional arguments for the constructor call
-    - [.isIsolated] <code>bool</code> <code> = false</code> - If true the created instance will
+    - [.isIsolated] <code>Boolean</code> <code> = false</code> - If true the created instance will
 be visible only to the client who created it
 
 

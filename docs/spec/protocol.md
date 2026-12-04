@@ -472,7 +472,7 @@ own presence. A broker that refuses a client its own presence, or an agent
 the presence of the connections it serves, breaks more than probes; the
 policy of section 14 grants both.
 
-*In vrpc-js:* agents and clients after 3.19.0 do so; a client answers a
+*In vrpc-js:* agents and clients from 3.20.0 do so; a client answers a
 tenth of a second after a probe, once for all the probes that arrived
 meanwhile. The window is the agent's
 `presenceWindow` option, 90 seconds by default (0 checks nothing), with
@@ -1073,10 +1073,10 @@ connection once when its watch began, and a client answered with a request
 for `__present__` on `<domain>/<agent>/__global__/__static__/__present__`.
 A broker that confines clients to the requests it knows refused it, and one
 that closes an MQTT 3.1.1 connection over a refused publish closed the
-client's connection, again at every new watch. Agents after 3.19.0 still
+client's connection, again at every new watch. Agents from 3.20.0 still
 answer that request (AG-14) and never probe a client of 3.19.0, whose
 requests carry no `p`; an agent of 3.19.0 hears no `online` presence and so
-never judges a client after 3.19.0, nor makes it send a request.
+never judges a client from 3.20.0, nor makes it send a request.
 
 Clients before vrpc-js 3.18 subscribe `<connectionId>/#` (CL-2). A broker
 that judges subscriptions by their filter refuses it (SEC-4), and such a

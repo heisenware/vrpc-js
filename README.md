@@ -36,7 +36,9 @@ npm install vrpc
 ```
 
 Node.js 18 or newer, or any current browser. VRPC is free and open source;
-all it needs is an MQTT broker.
+all it needs is an MQTT broker. `require` and `import` both work, and the
+package brings its TypeScript types and its documentation along
+(`node_modules/vrpc/docs/`).
 
 ## Quick start
 
@@ -93,9 +95,39 @@ async function main () {
 main()
 ```
 
-Both connect to a public test broker by default; use a domain of your own,
-and your own broker for anything real. The
+Both connect to a public test broker by default,
+`mqtts://broker.hivemq.com:8883`, where anybody can read what travels. Use a
+domain of your own, and for anything real a broker of your own: pass
+`broker: 'mqtt://localhost:1883'` to the agent and to the client. The
 [tutorial](docs/getting-started.md) takes it further in ten minutes.
+
+## The rest of a client's life
+
+Every function of a proxy returns a promise. What the remote function
+throws, the call rejects with; stop listening with the function you
+subscribed; delete what you created; end the client to let the process exit.
+
+```javascript
+const onData = ({ id, value }) => console.log(id, value)
+await sensor.on('data', onData)
+await client.unsubscribe(onData)   // stop listening
+
+try {
+  await sensor.calibrate()
+} catch (err) {
+  console.log(err.message)         // [vrpc sensors-living-room-calibrate]: <what the function threw>
+  console.log(err.vrpc?.message)   // the function's words alone; no `vrpc` on a timeout
+}
+
+await client.delete('living-room', { agent: 'sensors', className: 'Sensor' })
+await client.end()
+```
+
+The client's functions take their arguments as one object -
+`create({ agent, className, instance, args })`,
+`callStatic({ agent, className, functionName, args })` - except for the two
+that name an instance first: `getInstance(instance, { agent, className })`
+and `delete(instance, { agent, className })`.
 
 ## Event functions
 
@@ -113,14 +145,39 @@ onReading (handler) {
   this._emitter.on('reading', handler)
   return {
     [Symbol.dispose]: () => this._emitter.off('reading', handler),
-    greet: greeting => greeting(this._reading)
+    // nothing measured yet: greet nobody rather than with an empty value
+    greet: greeting => { if (this._reading !== undefined) greeting(this._reading) }
   }
 }
 ```
 
-The agent calls it once, however many clients subscribe, and releases it
-when the last one leaves. See [Events](docs/concepts/events.md) and
+A client listens by calling it with a handler,
+`await sensor.onReading(reading => console.log(reading))`, and stops with
+`client.unsubscribe(handler)`. The agent calls the function once, however
+many clients subscribe, and releases it when the last one leaves. Name an
+event function `on` followed by a capital letter - `onReading` -: that is
+how every client tells it from a function that calls back once. See
+[Events](docs/concepts/events.md) and
 [Writing event functions](docs/guides/event-functions.md).
+
+## TypeScript
+
+The types come with the package. Name the class a proxy stands for, and its
+functions are checked - arguments, results, and that they exist:
+
+```typescript
+import { VrpcClient } from 'vrpc'
+import type { Sensor } from './Sensor'
+
+const client = new VrpcClient({ domain: 'my-domain', broker: 'mqtt://localhost:1883' })
+await client.connect()
+const sensor = await client.create<Sensor>({ agent: 'sensors', className: 'Sensor', instance: 'living-room' })
+const calibrated: boolean = await sensor.calibrate()
+```
+
+TypeScript's `private` is gone once the code is compiled: see
+[VRPC in TypeScript](docs/guides/typescript.md) for what an agent publishes
+of a TypeScript class, and for ES modules and bundlers.
 
 ## Documentation
 
@@ -128,6 +185,7 @@ when the last one leaves. See [Events](docs/concepts/events.md) and
 - [How VRPC works](docs/concepts/overview.md), [Instances](docs/concepts/instances.md),
   [Calls](docs/concepts/calls.md), [Events](docs/concepts/events.md)
 - Guides: [offering classes](docs/guides/expose-classes.md),
+  [TypeScript and ES modules](docs/guides/typescript.md),
   [the browser](docs/guides/browser-and-react.md),
   [persistence](docs/guides/persistence.md),
   [security](docs/guides/security.md), [production](docs/guides/production.md),
@@ -135,8 +193,10 @@ when the last one leaves. See [Events](docs/concepts/events.md) and
 - [API reference](docs/reference/README.md)
 - [Protocol specification](docs/spec/protocol.md), for every VRPC implementation
 - [All documentation](docs/README.md), and [vrpc.io](https://vrpc.io)
-- [llms.txt](https://vrpc.io/llms.txt) - the documentation's index for AI
-  coding assistants; every page is also served as Markdown
+- For AI coding assistants: the documentation ships with the package, as
+  Markdown under `node_modules/vrpc/docs/` (start at `docs/README.md`),
+  beside the types in `index.d.ts`; online, [llms.txt](https://vrpc.io/llms.txt)
+  is its index and every page is served as Markdown
 
 ## The VRPC family
 

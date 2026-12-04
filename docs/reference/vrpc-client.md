@@ -77,7 +77,7 @@ NOTE: Each instance creates its own physical connection to the broker.
     - [.bestEffort] <code>Boolean</code> <code> = true</code> - If true, message will be sent with best effort, i.e. no caching if offline
     - [.mqttClientId] <code>String</code> <code> = &#x27;&lt;generated()&gt;&#x27;</code> - Explicitly sets the mqtt client id
     - [.identity] <code>String</code> - Explicitly sets a vrpc client identity
-    - [.keepalive] <code>String</code> - Sets the MQTT keepalive interval (in seconds). In browsers the ping runs on a Web Worker timer, so a hidden tab keeps its session
+    - [.keepalive] <code>Number</code> <code> = 30</code> - Sets the MQTT keepalive interval (in seconds). In browsers the ping runs on a Web Worker timer, so a hidden tab keeps its session
     - [.requiresSchema] <code>Boolean</code> <code> = false</code> - If true, any available schema information is shipped
     - [.nosideeffects] <code>Boolean</code> <code> = false</code> - If true, the client only observes: it sends no request for a function the class info does not declare free of side effects (protocol, section 16.3) - such a call, a `callAll` and an `unregisterAgent` reject at once, before anything reaches the broker. Implies `requiresSchema`
     - [.tls] <code>Object</code> - TLS settings for a secure broker: `{ ca, rejectUnauthorized }`. Without it the broker's certificate is not verified (the historical behaviour); with `ca` the broker must present a chain the given certificates anchor.
@@ -229,9 +229,9 @@ provided an id will be generated
     - [.args] <code>Array</code> - Positional arguments for the constructor call
     - [.agent] <code>String</code> - Agent name. If not provided class default
 is used
-    - [.cacheProxy] <code>bool</code> <code> = false</code> - If true the proxy object for a
+    - [.cacheProxy] <code>Boolean</code> <code> = false</code> - If true the proxy object for a
 given instance is cached and (re-)used in subsequent calls
-    - [.isIsolated] <code>bool</code> <code> = false</code> - If true the created proxy will be
+    - [.isIsolated] <code>Boolean</code> <code> = false</code> - If true the created proxy will be
 visible only to the client who created it
 
 **Example**  
@@ -274,7 +274,7 @@ data.
 - [options] <code>Object</code> - Explicitly define agent and class
     - [.className] <code>String</code> - Name of the instance's class
     - [.agent] <code>String</code> - Agent name. If not provided class default is used as priority hit
-    - [.noWait] <code>bool</code> <code> = false</code> - If true immediately fail if instance could not be found in local cache
+    - [.noWait] <code>Boolean</code> <code> = false</code> - If true immediately fail if instance could not be found in local cache
 
 
 * * *

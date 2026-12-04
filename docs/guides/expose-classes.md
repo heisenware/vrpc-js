@@ -92,6 +92,10 @@ A function follows the nearest class that defines it: a subclass that
 defines a `protected` function of its base again as public publishes it,
 as TypeScript allows.
 
+A path may be relative as well, meant from the file that registers
+(`'./Press.ts'`). More on types, ES modules and bundlers in
+[VRPC in TypeScript](typescript.md).
+
 ## Document it
 
 Clients that read meta data (`requiresSchema: true`), such as builders and

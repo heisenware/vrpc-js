@@ -242,7 +242,7 @@ class VrpcAdapter {
    * @param {String} [options.instance] Name of the created instance. If not
    * provided an id will be generated
    * @param {Array} [options.args] Positional arguments for the constructor call
-   * @param {bool} [options.isIsolated=false] If true the created instance will
+   * @param {Boolean} [options.isIsolated=false] If true the created instance will
    * be visible only to the client who created it
    * @returns {Object} The real instance (not a proxy!)
    */

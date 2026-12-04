@@ -29,7 +29,8 @@ class Thermometer {
     this._emitter.on('reading', handler)
     return {
       [Symbol.dispose]: () => this._emitter.off('reading', handler),
-      greet: greeting => greeting(this._reading)
+      // nothing measured yet: greet nobody rather than with `null`
+      greet: greeting => { if (this._reading !== null) greeting(this._reading) }
     }
   }
 

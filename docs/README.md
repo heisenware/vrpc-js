@@ -27,6 +27,8 @@ implementation speaks.
 
 - [Offering classes from an agent](guides/expose-classes.md)
 - [Writing event functions](guides/event-functions.md)
+- [VRPC in TypeScript](guides/typescript.md) - typed proxies, what an agent
+  publishes of a TypeScript class, ES modules and bundlers.
 - [VRPC in the browser](guides/browser-and-react.md)
 - [Persisting instances](guides/persistence.md)
 - [Calling C++ from Node.js](guides/native-code.md)

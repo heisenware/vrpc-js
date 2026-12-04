@@ -24,6 +24,7 @@ module.exports = {
       items: [
         'guides/expose-classes',
         'guides/event-functions',
+        'guides/typescript',
         'guides/browser-and-react',
         'guides/persistence',
         'guides/native-code',

@@ -63,7 +63,7 @@ are still there - any request does, and the agent probes the silent ones -
 and treats a client that stays silent as gone (`clientGone`). The window is
 the agent's `presenceWindow` option, 90 seconds by default; keep it longer
 than your clients need to reconnect themselves, because a client judged gone
-loses its isolated instances. Only clients after 3.19.0 answer probes: an
+loses its isolated instances. Only clients from 3.20.0 answer probes: an
 older one is never judged, and keeps its isolated instances and
 subscriptions on the agent until the agent restarts. A client answers a probe
 with its presence on its own `__clientInfo__`, the topic of its will. A
