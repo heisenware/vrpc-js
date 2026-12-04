@@ -39,6 +39,7 @@ const path = require('path')
 const fs = require('fs')
 const Ajv = require('ajv')
 const caller = require('caller')
+const { fileURLToPath } = require('url')
 const commentParser = require('./comment-parser')
 const EventEmitter = require('events')
 const { nanoid } = require('nanoid')
@@ -57,6 +58,24 @@ if (typeof Symbol.asyncDispose !== 'symbol') {
   Symbol.asyncDispose = Symbol.for('nodejs.asyncDispose')
 }
 
+// The file a relative path is meant from. An ES module's stack frames name
+// their file as a URL (`file:///app/agent.mjs`), a CommonJS module's as a
+// path: a relative `jsdocPath`, or a class registered by path, was looked
+// for under `<working directory>/file:/...` when an ES module asked.
+function callerFile (file) {
+  return typeof file === 'string' && file.startsWith('file:')
+    ? fileURLToPath(file)
+    : file
+}
+
+// What a module registered by path offers: its class. An ES module that
+// Node could `require` (22 and later) hands over its namespace, and one
+// compiled to CommonJS its `exports`: the class is the default export.
+function classOf (loaded) {
+  if (typeof loaded === 'function') return loaded
+  return loaded && typeof loaded.default === 'function' ? loaded.default : loaded
+}
+
 /**
  * Generates an adapter layer for existing code and enables further VRPC-based
  * communication.
@@ -73,15 +92,9 @@ class VrpcAdapter {
     maxLevel = Number.MAX_SAFE_INTEGER,
     currentLevel = 0
   ) {
-    let absDirPath
-    let relDirPath
-    if (path.isAbsolute(dirPath)) {
-      absDirPath = dirPath
-      relDirPath = path.relative(__dirname, dirPath)
-    } else {
-      absDirPath = path.join(caller(), '../', dirPath)
-      relDirPath = path.relative(__dirname, absDirPath)
-    }
+    const absDirPath = path.isAbsolute(dirPath)
+      ? dirPath
+      : path.join(callerFile(caller()), '../', dirPath)
     fs.readdirSync(absDirPath).forEach(node => {
       const absNodePath = path.join(absDirPath, node)
       const type = fs.lstatSync(absNodePath)
@@ -89,7 +102,9 @@ class VrpcAdapter {
         VrpcAdapter.addPluginPath(absNodePath, maxLevel, currentLevel + 1)
       }
       if (type.isFile() && absNodePath.slice(-3) === '.js') {
-        require('./' + path.join(relDirPath, node))
+        // by its absolute path: a path put together from './' makes a
+        // bundler take this whole directory for a module to pack
+        require(absNodePath)
       }
     })
   }
@@ -123,17 +138,15 @@ class VrpcAdapter {
    */
   static register (code, options = {}) {
     if (typeof code === 'string') {
-      const absPath = path.resolve(caller(), '../', code)
-      const relPath = path.relative(__dirname, absPath)
-      const absJsdocPath =
-        absPath && absPath.endsWith('.js') ? absPath : `${absPath}.js`
-      const Klass = require(relPath)
+      const absPath = path.resolve(callerFile(caller()), '../', code)
+      const absJsdocPath = /\.([cm]?js|ts)$/.test(absPath) ? absPath : `${absPath}.js`
+      const Klass = classOf(require(absPath))
       this._registerClass(Klass, absJsdocPath, options)
     } else {
       const { jsdocPath } = options
       if (jsdocPath) {
         // the file that registers: taken here, a callback is a frame deeper
-        const from = caller()
+        const from = callerFile(caller())
         const absJsdocPath = []
           .concat(jsdocPath)
           .map(p => path.resolve(from, '../', p))
@@ -175,7 +188,7 @@ class VrpcAdapter {
     }
     let docs = null
     if (jsdocPath) {
-      const from = caller()
+      const from = callerFile(caller())
       const absJsdocPath = []
         .concat(jsdocPath)
         .map(p => path.resolve(from, '../', p))
@@ -216,7 +229,7 @@ class VrpcAdapter {
    * @param {String} [options.instance] Name of the created instance. If not
    * provided an id will be generated
    * @param {Array} [options.args] Positional arguments for the constructor call
-   * @param {bool} [options.isIsolated=false] If true the created instance will
+   * @param {Boolean} [options.isIsolated=false] If true the created instance will
    * be visible only to the client who created it
    * @returns {Object} The real instance (not a proxy!)
    */
