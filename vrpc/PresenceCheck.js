@@ -9,11 +9,14 @@
  * disconnected is lost, and after a broker restart there may be none at
  * all. So after every connection but its first the agent gives each
  * connection it watches a window to show that it is still there. Any
- * request the connection sends confirms it, and the agent probes those
- * that stay silent. One that confirms nothing within the window is treated
- * as if its will had arrived - but only one that has answered a probe
- * before. A connection that never did (an older client, a broker that
- * refuses the answer) cannot show that it is there, and is kept, as always.
+ * request the connection sends confirms it, and so does its presence
+ * `online`, a client's answer to a probe; the agent probes those that stay
+ * silent. One that confirms nothing within the window is treated as if its
+ * will had arrived - but only one known to answer probes: its requests say
+ * so, naming its clientId. A connection that never said so (an older
+ * client, a client in another language) cannot show that it is there, and
+ * is kept, as always, and so is one whose presence the broker does not let
+ * the agent hear. Nothing is probed while the agent stays connected.
  *
  * The window runs only while the agent is connected: an agent that cannot
  * hear judges nothing. Its next connection opens a new window.
@@ -37,7 +40,7 @@ class PresenceCheck {
     this._probe = probe
     this._gone = gone
     this._log = log
-    // connection id -> { clientId }: the connections that answered a probe
+    // connection id -> { clientId }: the connections that answer probes
     this._answering = new Map()
     // the connections that have yet to show themselves in the open window
     this._unconfirmed = new Set()
@@ -47,20 +50,16 @@ class PresenceCheck {
   }
 
   /**
-   * The agent watches a connection from now on: a probe tells whether it
-   * answers probes.
+   * A watched connection showed itself - a request, or its answer to a
+   * probe: it is there. One that answers probes says so and names whom it
+   * belongs to (`clientId`, the client's own word in its requests and its
+   * answers); a connection that never does is never judged.
    */
-  watch (connectionId) {
-    if (this._window > 0) this._probe(connectionId)
-  }
-
-  /**
-   * A request of a watched connection arrived: it is there. A probe's
-   * answer also tells that it answers probes, and whom it belongs to.
-   */
-  heard (connectionId, { present = false, clientId } = {}) {
+  heard (connectionId, { clientId } = {}) {
     this._unconfirmed.delete(connectionId)
-    if (present) this._answering.set(connectionId, { clientId })
+    if (typeof clientId === 'string' && clientId !== '') {
+      this._answering.set(connectionId, { clientId })
+    }
   }
 
   /** The connection is gone: nothing more to check. */
@@ -71,15 +70,20 @@ class PresenceCheck {
 
   /**
    * The agent serves on a new connection. After its first, every connection
-   * it watches has the window to show that it is there.
+   * it watches that answers probes has the window to show that it is
+   * there; the others are neither probed nor judged.
    *
    * @param {Iterable.<String>} watched the connection ids the agent watches
+   * and whose presence it hears on this connection: one whose answer cannot
+   * arrive is not judged
    */
   connected (watched) {
     this._connections += 1
     if (this._connections === 1 || !(this._window > 0)) return
     this._clearTimers()
-    this._unconfirmed = new Set(watched)
+    this._unconfirmed = new Set(
+      Array.from(watched).filter(connectionId => this._answering.has(connectionId))
+    )
     if (this._unconfirmed.size === 0) return
     this._log.info(
       `Checking the presence of ${this._unconfirmed.size} connection(s) within ${this._window} ms`
@@ -111,7 +115,7 @@ class PresenceCheck {
     const silent = Array.from(this._unconfirmed)
     this._unconfirmed.clear()
     for (const connectionId of silent) {
-      // one that never answered a probe cannot show it is there
+      // a will or a forget may have come meanwhile
       const answering = this._answering.get(connectionId)
       if (!answering) continue
       this._log.info(

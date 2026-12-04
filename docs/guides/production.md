@@ -63,9 +63,15 @@ are still there - any request does, and the agent probes the silent ones -
 and treats a client that stays silent as gone (`clientGone`). The window is
 the agent's `presenceWindow` option, 90 seconds by default; keep it longer
 than your clients need to reconnect themselves, because a client judged gone
-loses its isolated instances. Only clients from 3.19.0 answer probes: an
+loses its isolated instances. Only clients after 3.19.0 answer probes: an
 older one is never judged, and keeps its isolated instances and
-subscriptions on the agent until the agent restarts.
+subscriptions on the agent until the agent restarts. A client answers a probe
+with its presence on its own `__clientInfo__`, the topic of its will. A
+broker that authorizes topics needs no rule beyond the specification's
+[policy](../spec/protocol.md#14-security-considerations) for it: a client may publish its
+own presence, as it does when it ends, and an agent may subscribe the
+presence of the connections it serves. An agent the broker refuses that
+subscription judges nobody whose presence it cannot hear.
 
 ## Logging
 

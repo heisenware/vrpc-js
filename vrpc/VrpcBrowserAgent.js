@@ -31,7 +31,7 @@ class VrpcAgent extends EventEmitter {
    * @param {Boolean} [obj.bestEffort=true] If true, messages are sent at QoS 0 (best effort), else at QoS 1
    * @param {String} [obj.version=''] The (user-defined) version of this agent
    * @param {String} [obj.mqttClientId='<generated()>'] Explicitly set the mqtt client id.
-   * @param {Number} [obj.presenceWindow=90000] After the agent connected anew, the milliseconds a client connection that holds something here has to show that it is still there; one that does not is treated as gone (see the 'clientGone' event). It must fit a client's own reconnect. Only connections that answer probes (vrpc-js clients from 3.19.0) are ever judged so; 0 checks nothing.
+   * @param {Number} [obj.presenceWindow=90000] After the agent connected anew, the milliseconds a client connection that holds something here has to show that it is still there; one that does not is treated as gone (see the 'clientGone' event). It must fit a client's own reconnect. Only connections whose requests say that they answer probes (vrpc-js clients after 3.19.0) are ever judged so, and nobody is probed while the agent stays connected; 0 checks nothing.
    *
    * @example
    * const agent = new Agent({
@@ -514,12 +514,15 @@ class VrpcAgent extends EventEmitter {
     // what the broker retains of this agent's classes: an earlier run's
     // class that is no longer offered is cleared (_sweepClassInfo)
     batches.push(`${this._baseTopic}/+/__classInfoConcise__`)
-    // the presence of every connection it watches: its will arrives there
+    // the presence of every connection it watches: a will, or the answer to
+    // a probe (section 8.3), arrives there
     const presence = Array.from(
       this._watched,
       connectionId => `${connectionId}/__clientInfo__`
     )
     if (presence.length > 0) batches.push(presence)
+    // the connections whose presence the broker lets this connection hear
+    const audible = new Set()
     let pending = batches.length
     const announce = () => {
       // a connection that ended meanwhile announces nothing: the next
@@ -531,12 +534,19 @@ class VrpcAgent extends EventEmitter {
       }
       this._serving = true
       // a will that went out while this agent was away never arrives:
-      // whoever it watches shows that it is still there
-      this._presence.connected(this._watched)
+      // whoever it watches shows that it is still there - but only who can:
+      // an answer the broker does not let this agent hear proves nothing
+      this._presence.connected(
+        Array.from(this._watched).filter(connectionId => audible.has(connectionId))
+      )
       this.emit('connect')
     }
     for (const topic of batches) {
-      this._mqttSubscribe(topic, undefined, () => {
+      this._mqttSubscribe(topic, undefined, granted => {
+        if (topic === presence) {
+          // /__clientInfo__ = 15
+          for (const one of granted) audible.add(one.slice(0, -15))
+        }
         pending -= 1
         if (pending === 0) announce()
       })
@@ -677,12 +687,11 @@ class VrpcAgent extends EventEmitter {
       json.c = instance === '__static__' ? className : instance
       json.f = method
 
-      // whoever sends a request is there
+      // a client of 3.19.0 answers a probe with a request (section 8.3)
       if (method === '__present__' && instance === '__static__') {
         this._handlePresent(json)
         return
       }
-      if (this._watched.has(json.s)) this._presence.heard(json.s)
 
       // what a lifecycle call works on, as it was before the call
       const named = Array.isArray(json.a) ? json.a[0] : undefined
@@ -719,6 +728,9 @@ class VrpcAgent extends EventEmitter {
             break
         }
       }
+      // whoever sends a request is there, and one that answers probes says
+      // so in every request, naming its clientId (section 8.3)
+      if (this._watched.has(json.s)) this._presence.heard(json.s, { clientId: json.p })
       this._mqttPublish(json.s, VrpcAgent._stringifySafely(VrpcAgent._answer(json)))
     } catch (err) {
       this._log.error(
@@ -770,9 +782,6 @@ class VrpcAgent extends EventEmitter {
     this._watched.add(connectionId)
     this._mqttSubscribe(`${connectionId}/__clientInfo__`)
     this._log.debug(`Tracking lifetime of client: ${connectionId}`)
-    // whether it answers probes: only one that does can show, after this
-    // agent was away, that it is still there
-    this._presence.watch(connectionId)
   }
 
   // asks a connection to show that it is there (protocol, section 8.3)
@@ -783,15 +792,11 @@ class VrpcAgent extends EventEmitter {
     )
   }
 
-  // a connection answered a probe: it is there, and it answers probes
+  // a client of 3.19.0 answers a probe with a request: it is there. Such a
+  // client never says in its requests that it answers probes, so it is
+  // neither probed nor judged (section 8.3)
   _handlePresent (json) {
-    if (this._watched.has(json.s)) {
-      const [clientId] = Array.isArray(json.a) ? json.a : []
-      this._presence.heard(json.s, {
-        present: true,
-        clientId: typeof clientId === 'string' ? clientId : undefined
-      })
-    }
+    if (this._watched.has(json.s)) this._presence.heard(json.s)
     json.r = true
     this._mqttPublish(json.s, VrpcAgent._stringifySafely(VrpcAgent._answer(json)))
   }
@@ -803,6 +808,9 @@ class VrpcAgent extends EventEmitter {
     const connectionId = topic.slice(0, -15) // /__clientInfo__ = 15
     if (json.status === 'offline') {
       this._dropConnection(connectionId, { clientId: json.clientId })
+    } else if (json.status === 'online' && this._watched.has(connectionId)) {
+      // its answer to a probe (section 8.3)
+      this._presence.heard(connectionId, { clientId: json.clientId })
     }
   }
 

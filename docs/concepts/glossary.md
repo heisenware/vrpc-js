@@ -28,7 +28,7 @@ wire depends on.
 | **Loss** | A stop nobody decided: the agent went offline, or the instance went away. Heals when the agent is back. |
 | **Owner** | The connection that created an isolated instance; the only one that may use it. |
 | **Presence** | A client connection's last will, `offline`, on `<connectionId>/__clientInfo__`. Agents watch it to clean up after a connection. |
-| **Probe** | An agent's question whether a client connection is still there, after the agent was away from the broker; the client answers with `__present__`. |
+| **Probe** | An agent's question whether a client connection is still there, after the agent was away from the broker; the client answers with its presence `online`, on its own presence topic. |
 | **Protocol version** | The version of the VRPC protocol a peer speaks (`v`); currently 4. |
 | **Proxy** | The object a client hands out for an instance or a class; its functions call the real ones remotely. |
 | **Registration** | The one call of an event function on one instance (or class) with one set of arguments, shared by every subscription that asks for the same. The agent owns it. |

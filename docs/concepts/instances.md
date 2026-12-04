@@ -149,8 +149,9 @@ An agent that is itself disconnected at the moment a client's will goes
 out does not hear it. Once it is back, it gives every connection it watches
 a window to show that it is still there (the agent's `presenceWindow`, 90
 seconds by default), probes the silent ones, and deletes the isolated
-instances of a connection that stays silent. Clients before 3.19.0 do not
-answer probes: their isolated instances stay until the agent restarts (see
+instances of a connection that stays silent. Clients of 3.19.0 and before do
+not say that they answer probes: their isolated instances stay until the
+agent restarts (see
 the specification's [presence after a reconnect](../spec/protocol.md#83-presence-after-a-reconnect)).
 
 ## Instances across agent restarts

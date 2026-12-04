@@ -16,8 +16,9 @@ const RoutingBroker = require('../subscriptions/routingBroker')
 // good, and nobody was told it had gone. Now, after every connection but its
 // first, the agent gives each connection it watches a window to show that it
 // is still there: any request does, and the agent probes those that stay
-// silent. One that answered a probe before and shows nothing within the
-// window is treated as its will would have it (protocol, section 8.3).
+// silent; a client answers on its own presence topic. One that says in its
+// requests that it answers probes and shows nothing within the window is
+// treated as its will would have it (protocol, section 8.3).
 
 const DOMAIN = 'test.presence'
 const WINDOW = 600
@@ -63,19 +64,23 @@ describe('the presence of a client after the agent was away (protocol 4)', funct
         }
       }
 
-      const newClient = async () => {
+      const newClient = async (prepare = () => {}) => {
         const client = new VrpcClient({ domain: DOMAIN, broker: broker.url, timeout: 3000, log: quiet })
         client.on('error', () => {})
+        prepare(client)
         await client.connect()
         clients.push(client)
         return client
       }
 
-      // the answers to probes a connection gave
+      // the answers to probes a connection gave: its presence `online`
       const answersOf = client =>
         broker
-          .publishedOn(`${DOMAIN}/a1/+/__static__/__present__`)
-          .filter(({ payload }) => JSON.parse(payload).s === client.getConnectionId())
+          .publishedOn(`${client.getConnectionId()}/__clientInfo__`)
+          .filter(({ payload }) => JSON.parse(payload).status === 'online')
+
+      // the requests for __present__ anybody sent (the answers of 3.19.0)
+      const presentRequests = () => broker.publishedOn(`${DOMAIN}/+/+/__static__/__present__`)
 
       // the probes the agent sent a connection
       const probesOf = client => broker.publishedOn(`${client.getConnectionId()}/__probe__`)
@@ -125,13 +130,15 @@ describe('the presence of a client after the agent was away (protocol 4)', funct
         for (const instance of ['b1', 'iso1', 'iso2']) Adapter.delete(instance)
       })
 
-      it('probes a connection once when it starts holding something, and learns that it answers', async () => {
+      it('probes nobody while it stays connected: the requests say that a client answers probes', async () => {
         const client = await newClient()
         await client.create({ agent: 'a1', className: 'Chime', instance: 'iso1', isIsolated: true })
-        await until(() => answersOf(client).length === 1)
-        assert.lengthOf(probesOf(client), 1)
-        // the answer names whom the connection belongs to
-        assert.deepEqual(JSON.parse(answersOf(client)[0].payload).a, [client._vrpcClientId])
+        const [create] = broker.publishedOn(`${DOMAIN}/a1/Chime/__static__/__createIsolated__`)
+        // naming whom the connection belongs to
+        assert.strictEqual(JSON.parse(create.payload).p, client._vrpcClientId)
+        await sleep(WINDOW)
+        assert.isEmpty(probesOf(client))
+        assert.isEmpty(answersOf(client))
       })
 
       it('treats a connection that held a subscription and went meanwhile as gone', async () => {
@@ -140,7 +147,6 @@ describe('the presence of a client after the agent was away (protocol 4)', funct
         const bell = await owner.create({ agent: 'a1', className: 'Chime', instance: 'b1' })
         const proxy = await leaving.getInstance('b1', { agent: 'a1', className: 'Chime' })
         await proxy.on('rung', () => {})
-        await until(() => answersOf(leaving).length === 1)
         await bell.ring()
         await until(() => eventsOf(leaving).length === 1)
 
@@ -159,14 +165,15 @@ describe('the presence of a client after the agent was away (protocol 4)', funct
       it('deletes the isolated instance of a connection that went meanwhile', async () => {
         const leaving = await newClient()
         await leaving.create({ agent: 'a1', className: 'Chime', instance: 'iso1', isIsolated: true })
-        await until(() => answersOf(leaving).length === 1)
 
         await agentAway([leaving])
         await until(() => gone.length === 1, WINDOW + 2000)
-        assert.strictEqual(gone[0].connectionId, leaving.getConnectionId())
+        assert.deepEqual(gone, [
+          { connectionId: leaving.getConnectionId(), clientId: leaving._vrpcClientId }
+        ])
         assert.isFalse(exists('iso1'))
         // probed after the reconnect, three times over the window, in vain
-        assert.lengthOf(probesOf(leaving), 4)
+        assert.lengthOf(probesOf(leaving), 3)
       })
 
       it('leaves the connections that are still there untouched', async () => {
@@ -177,14 +184,14 @@ describe('the presence of a client after the agent was away (protocol 4)', funct
         const bell = await listening.getInstance('b1', { agent: 'a1', className: 'Chime' })
         await bell.on('rung', value => heard.push(value))
         await holding.create({ agent: 'a1', className: 'Chime', instance: 'iso1', isIsolated: true })
-        await until(() => answersOf(listening).length === 1 && answersOf(holding).length === 1)
 
         await agentAway()
         await sleep(WINDOW + 400)
         assert.isEmpty(gone)
         // the holder of an isolated instance has nothing to declare again: it
-        // showed itself by its answer to a probe
-        assert.isAbove(answersOf(holding).length, 1)
+        // showed itself by its presence, and by no request
+        assert.isNotEmpty(answersOf(holding))
+        assert.isEmpty(presentRequests())
         assert.isTrue(exists('iso1'))
         await bell.ring()
         await until(() => heard.length === 1)
@@ -195,7 +202,6 @@ describe('the presence of a client after the agent was away (protocol 4)', funct
         const away = await newClient()
         await back.create({ agent: 'a1', className: 'Chime', instance: 'iso1', isIsolated: true })
         await away.create({ agent: 'a1', className: 'Chime', instance: 'iso2', isIsolated: true })
-        await until(() => answersOf(back).length === 1 && answersOf(away).length === 1)
 
         const reconnected = new Promise(resolve => agent.once('connect', resolve))
         broker.restart()
@@ -210,19 +216,119 @@ describe('the presence of a client after the agent was away (protocol 4)', funct
         assert.isTrue(exists('iso1'))
       })
 
-      it('never lets go of a connection that does not answer probes', async () => {
-        // a client before 3.19 does not answer
-        const older = await newClient()
-        older._answerProbe = () => {}
+      it('neither probes nor lets go of a connection whose requests do not say it answers probes', async () => {
+        // a client of 3.19.0 and before: its requests say nothing of probes
+        const older = await newClient(client => {
+          const publish = client._mqttPublish.bind(client)
+          client._mqttPublish = (topic, message, options) => {
+            const json = JSON.parse(message)
+            delete json.p
+            return publish(topic, JSON.stringify(json), options)
+          }
+        })
         await older.create({ agent: 'a1', className: 'Chime', instance: 'iso1', isIsolated: true })
-        await until(() => probesOf(older).length === 1)
 
         await agentAway([older])
         await sleep(WINDOW + 400)
         assert.isEmpty(gone)
         assert.isTrue(exists('iso1'))
-        // asked again after the reconnect, in case it answers now
-        assert.isAbove(probesOf(older).length, 1)
+        assert.isEmpty(probesOf(older))
+      })
+
+      it('loses no client to a probe at a broker that closes the connection of a refused publish', async () => {
+        // a broker that authorizes by topic, and knows the requests to Chime
+        // and a client's own topics, nothing else of a client
+        const known = []
+        broker.refusePublish = (topic, clientId) =>
+          known.includes(clientId) &&
+          !topic.startsWith(`${DOMAIN}/a1/Chime/`) &&
+          !topic.startsWith(`${DOMAIN}/${clientId}/`)
+        const holding = await newClient()
+        known.push(holding._mqttClientId)
+        await holding.create({ agent: 'a1', className: 'Chime', instance: 'iso1', isIsolated: true })
+        let closes = 0
+        holding._client.on('close', () => { closes++ })
+
+        await agentAway()
+        await sleep(WINDOW + 400)
+        assert.deepEqual(broker.refusedPublishes, [])
+        assert.strictEqual(closes, 0)
+        assert.isNotEmpty(answersOf(holding))
+        assert.isEmpty(gone)
+        assert.isTrue(exists('iso1'))
+      })
+
+      it('answers probes that arrive together once, and a probe that follows an answer again', async () => {
+        const client = await newClient()
+        const probe = JSON.stringify({ agent: 'a1', v: 4 })
+        broker.inject(`${client.getConnectionId()}/__probe__`, probe)
+        broker.inject(`${client.getConnectionId()}/__probe__`, JSON.stringify({ agent: 'a2', v: 4 }))
+        await until(() => answersOf(client).length === 1)
+        assert.deepEqual(JSON.parse(answersOf(client)[0].payload), {
+          status: 'online',
+          clientId: client._vrpcClientId,
+          v: 4
+        })
+        // however soon after: whoever asks now has not heard that answer
+        broker.inject(`${client.getConnectionId()}/__probe__`, probe)
+        await until(() => answersOf(client).length === 2)
+        await sleep(300)
+        assert.lengthOf(answersOf(client), 2)
+      })
+
+      it('keeps a client that another agent probed a moment before', async () => {
+        const holding = await newClient()
+        await holding.create({ agent: 'a1', className: 'Chime', instance: 'iso1', isIsolated: true })
+        // after its reconnect this agent hears the client's presence late,
+        // and another agent, back before it, probes the same client
+        // meanwhile: that answer goes out before this agent can hear it
+        broker.subscribeDelay = (topic, clientId) =>
+          clientId === agent._mqttClientId && topic.endsWith('/__clientInfo__') ? 300 : 0
+        const closed = new Promise(resolve => agent.once('close', resolve))
+        broker.cut(agent._mqttClientId)
+        await closed
+        agent._client.once('connect', () => {
+          broker.inject(
+            `${holding.getConnectionId()}/__probe__`,
+            JSON.stringify({ agent: 'a2', v: 4 })
+          )
+        })
+        await new Promise(resolve => agent.once('connect', resolve))
+        await sleep(WINDOW + 400)
+        // this agent's own probe was answered, too
+        assert.isAbove(answersOf(holding).length, 1)
+        assert.isEmpty(gone)
+        assert.isTrue(exists('iso1'))
+      })
+
+      it('judges no connection whose presence the broker does not let it hear', async () => {
+        agent.on('error', () => {})
+        const holding = await newClient()
+        await holding.create({ agent: 'a1', className: 'Chime', instance: 'iso1', isIsolated: true })
+        // on the agent's next connection the broker refuses it the presence
+        // of its clients: no answer to a probe could arrive
+        broker.refuse = (filter, clientId) =>
+          clientId === agent._mqttClientId && filter.endsWith('/__clientInfo__')
+        await agentAway()
+        await sleep(WINDOW + 400)
+        assert.isEmpty(gone)
+        assert.isTrue(exists('iso1'))
+        assert.isEmpty(probesOf(holding))
+      })
+
+      it('still answers a client of 3.19.0 that answers a probe with a request', async () => {
+        const client = await newClient()
+        broker.inject(`${DOMAIN}/a1/__global__/__static__/__present__`, JSON.stringify({
+          c: '__global__',
+          f: '__present__',
+          a: [client._vrpcClientId],
+          i: 'present-1',
+          s: client.getConnectionId(),
+          v: 4
+        }))
+        await until(() => broker.publishedOn(client.getConnectionId()).length === 1)
+        const answer = JSON.parse(broker.publishedOn(client.getConnectionId())[0].payload)
+        assert.deepEqual(answer, { r: true, i: 'present-1', v: 4 })
       })
     })
   }
@@ -248,19 +354,19 @@ describe('the presence window', () => {
   afterEach(() => check.stop())
 
   it('opens on every connection but the first', async () => {
-    check.heard('c1', { present: true })
+    check.heard('c1', { clientId: 'p1' })
     check.connected(['c1'])
     await sleep(W + 30)
     assert.isEmpty(probed)
     assert.isEmpty(judged)
     check.connected(['c1'])
     await sleep(W + 30)
-    assert.deepEqual(judged, [['c1', { clientId: undefined }]])
+    assert.deepEqual(judged, [['c1', { clientId: 'p1' }]])
   })
 
   it('probes at once, after a third and after two thirds, and judges at the end', async () => {
     check.connected([])
-    check.heard('c1', { present: true, clientId: 'p1' })
+    check.heard('c1', { clientId: 'p1' })
     check.connected(['c1'])
     assert.deepEqual(probed, ['c1'])
     await sleep(W / 3 + 15)
@@ -272,19 +378,21 @@ describe('the presence window', () => {
     assert.deepEqual(judged, [['c1', { clientId: 'p1' }]])
   })
 
-  it('keeps who shows itself, and who never answered a probe', async () => {
+  it('keeps who shows itself, and neither probes nor judges who never said it answers probes', async () => {
     check.connected([])
-    check.heard('answers', { present: true })
-    check.heard('heard', { present: true })
+    check.heard('answers', { clientId: 'p1' })
+    check.heard('heard', { clientId: 'p2' })
+    check.heard('never')
     check.connected(['answers', 'heard', 'never'])
     check.heard('heard')
     await sleep(W + 30)
     assert.deepEqual(judged.map(([id]) => id), ['answers'])
+    assert.notInclude(probed, 'never')
   })
 
   it('judges nothing while the agent cannot hear, and opens anew on its next connection', async () => {
     check.connected([])
-    check.heard('c1', { present: true })
+    check.heard('c1', { clientId: 'p1' })
     check.connected(['c1'])
     await sleep(W / 2)
     check.disconnected()
@@ -299,7 +407,7 @@ describe('the presence window', () => {
 
   it('forgets a connection whose will arrived', async () => {
     check.connected([])
-    check.heard('c1', { present: true })
+    check.heard('c1', { clientId: 'p1' })
     check.connected(['c1'])
     check.forget('c1')
     await sleep(W + 30)
@@ -313,8 +421,7 @@ describe('the presence window', () => {
       gone: connectionId => judged.push(connectionId),
       log: { info () {} }
     })
-    check.watch('c1')
-    check.heard('c1', { present: true })
+    check.heard('c1', { clientId: 'p1' })
     check.connected([])
     check.connected(['c1'])
     await sleep(30)

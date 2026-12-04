@@ -27,6 +27,12 @@ class RoutingBroker {
     // Number. A connection's packets are handled in order, so the packets
     // after it wait; a message published meanwhile finds no subscriber
     this.subscribeDelay = null
+    // refuses a PUBLISH when it answers true, and closes the connection, as
+    // a broker that authorizes topics may for MQTT 3.1.1 (VerneMQ does):
+    // (topic, clientId) => Boolean
+    this.refusePublish = null
+    // the PUBLISHes refused so: { topic, from }
+    this.refusedPublishes = []
     // delivers a message once for every subscription of a connection that
     // matches, not once per connection: MQTT 3.1.1 allows both, VerneMQ
     // does the former
@@ -230,6 +236,11 @@ class RoutingBroker {
           connection.send({ cmd: 'unsuback', messageId: packet.messageId })
           break
         case 'publish':
+          if (this.refusePublish && this.refusePublish(packet.topic, connection.clientId)) {
+            this.refusedPublishes.push({ topic: packet.topic, from: connection.clientId })
+            socket.destroy()
+            break
+          }
           if (packet.qos === 1) {
             connection.send({ cmd: 'puback', messageId: packet.messageId })
           }

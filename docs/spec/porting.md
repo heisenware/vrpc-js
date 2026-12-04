@@ -77,12 +77,14 @@ life:
 3. For every request: check the sender (MSG-2, SEC-2), take context and
    function from the topic (MSG-1), let the adapter run it, publish the
    answer to `s` (MSG-6). Watch the presence of connections that hold
-   something (AG-10, AG-11), and probe each once when the watch begins
-   (AG-13). Answer `__present__` with `true` (AG-14).
-4. After every connection but the first, give the watched connections a
-   window to show that they are there, probe the silent ones, and let go of
-   those that answered probes before and stay silent (AG-15). Run the window
-   only while connected.
+   something (AG-10, AG-11), and remember the `clientId` their requests name
+   in `p`. Answer `__present__` with `true` (AG-14).
+4. After every connection but the first, give the watched connections whose
+   requests carry `p` a window to show that they are there - a request, or
+   their presence `online` -, probe the silent ones, and let go of those that
+   stay silent (AG-13, AG-15). Probe nobody else, judge nobody whose presence
+   the broker did not let you subscribe, and run the window only while
+   connected.
 5. Republish the class info when shared instances come and go (AG-7).
 6. On a clean end, publish the agent info `offline` (AG-4); on unregister,
    clear the retained messages (AG-5).
@@ -106,7 +108,9 @@ Sections [8](protocol.md#8-clients-connection-and-presence),
    (EV-2), keep them across losses, declare again after your own reconnect
    (CL-6) and after an agent's loss (CL-10), and deliver withdrawals that
    could not be sent (CL-11).
-5. Answer an agent's probe with `__present__` (CL-12).
+5. Name your `clientId` in `p` of every request, and answer an agent's
+   probe with your presence `online` on your own `__clientInfo__` (CL-12).
+   One answer may serve several probes, if it follows them all.
 
 ## Testing an implementation
 

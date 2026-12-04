@@ -52,7 +52,7 @@ however and from wherever the agent is started
     - [.version] <code>String</code> <code> = &#x27;&#x27;</code> - The (user-defined) version of this agent
     - [.mqttClientId] <code>String</code> <code> = &#x27;&lt;generated()&gt;&#x27;</code> - Explicitly set the mqtt client id.
     - [.tls] <code>Object</code> - TLS settings for a secure broker: `{ ca, rejectUnauthorized }`. Without it the broker's certificate is not verified (the historical behaviour); with `ca` the broker must present a chain the given certificates anchor.
-    - [.presenceWindow] <code>Number</code> <code> = 90000</code> - After the agent connected anew, the milliseconds a client connection that holds something here has to show that it is still there; one that does not is treated as gone (see the 'clientGone' event). It must fit a client's own reconnect. Only connections that answer probes (vrpc-js clients from 3.19.0) are ever judged so; 0 checks nothing.
+    - [.presenceWindow] <code>Number</code> <code> = 90000</code> - After the agent connected anew, the milliseconds a client connection that holds something here has to show that it is still there; one that does not is treated as gone (see the 'clientGone' event). It must fit a client's own reconnect. Only connections whose requests say that they answer probes (vrpc-js clients after 3.19.0) are ever judged so, and nobody is probed while the agent stays connected; 0 checks nothing.
 
 **Example**  
 ```js

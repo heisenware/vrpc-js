@@ -171,7 +171,7 @@ characters on every start. Name agents explicitly in production.
 | `__createShared__`, `__createIsolated__`, `__delete__` | function level | instance lifecycle (section 10) |
 | `__callAll__`, `__callMatching__` | function level | calling every instance of a class, or those a selection names (section 11) |
 | `__unsubscribe__`, `__registrations__`, `__end__` | function level | withdrawing, listing and ending registrations (section 12) |
-| `__present__` | function level | a connection answers a probe (section 8.3) |
+| `__present__` | function level | how clients of vrpc-js 3.19.0 answer a probe; agents still answer it (AG-14) |
 | `__f__…` | argument value | a one-shot callback (section 9.3) |
 | `__e__…` | argument value | a subscription id (section 12.2) |
 | `__p__…` | answer value | a promise (section 9.4) |
@@ -210,6 +210,7 @@ A client publishes a request to the topic of its context and function
 | `s` | string | yes | the sender: the client's connection id (section 8.1) |
 | `v` | number | yes | the sender's protocol version, `4` |
 | `l` | object | no | subscriber labels, `{ "<subscriptionId>": <label> }` (section 12.11) |
+| `p` | string | no | the sender answers probes: its `clientId` (section 8.2, CL-12) |
 
 - **MSG-1.** An agent MUST take the context and the function from the
   request topic and MUST ignore `c` and `f`: a broker can authorize topics,
@@ -393,15 +394,16 @@ secret keeps a connection id from being guessed.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `status` | `"offline"` | the connection is gone |
+| `status` | `"offline"` or `"online"` | the connection is gone, or is there: the answer to a probe (CL-12) |
 | `clientId` | string | optional: the principal the connection belongs to, the same for all its connections; agents report it but key nothing by it |
 | `v` | number | optional: the client's protocol version |
 
 - **CL-4.** A client MUST set its will to its presence on
   `<connectionId>/__clientInfo__`, status `offline`, not retained. A client
   that ends cleanly MUST publish the same before it disconnects.
-- **CL-5.** A client MUST NOT publish any other presence. An agent learns of
-  a connection from its requests.
+- **CL-5.** A client MUST NOT publish any other presence, and `online` only
+  as the answer to a probe (CL-12). An agent learns of a connection from its
+  requests.
 - **AG-10.** An agent MUST watch the presence of every connection that holds
   something on it: an isolated instance (INST-3) or a subscription (section
   12). It watches by subscribing `<connectionId>/__clientInfo__`. It MAY
@@ -419,8 +421,9 @@ every departed connection as the `clientGone` event.
 An agent that is away from the broker does not hear the wills that go out
 meanwhile, and a broker that restarts publishes none for the connections it
 lost. So after it connected anew, an agent checks whether the connections it
-watches are still there. A connection shows that it is there by any request;
-the agent asks those that stay silent with a probe.
+watches are still there. A connection shows that it is there by any request
+or by its presence `online`; the agent asks those that stay silent with a
+probe.
 
 ```json
 { "agent": "press-7", "v": 4 }
@@ -431,37 +434,51 @@ the agent asks those that stay silent with a probe.
 | `agent` | string | the name of the agent that asks |
 | `v` | number | the agent's protocol version |
 
-- **AG-13.** An agent SHOULD probe a connection when it starts to watch it
-  (AG-10), on `<connectionId>/__probe__`: the answer tells that the
-  connection answers probes.
-- **CL-12.** A client SHOULD answer a probe with a request for `__present__`
-  to the agent the probe names, on
-  `<domain>/<agent>/__global__/__static__/__present__`, with its `clientId`
-  (section 8.2) as the only argument, or none. It MUST ignore a probe whose
-  `agent` is not one topic level, and need not wait for the answer.
+- **CL-12.** A client that answers probes MUST say so in every request: its
+  `clientId` (section 8.2) in `p` (section 6.1). It answers a probe with its
+  presence `online` on its own `<connectionId>/__clientInfo__`, not
+  retained: the topic of its will, which every agent that watches the
+  connection hears. It sends no request to answer, MUST ignore a probe
+  whose `agent` is not one topic level, and MAY answer probes that arrive
+  together once, as long as an answer follows every probe: an agent whose
+  probe follows another's may not have heard the answer to that one.
+- **AG-13.** An agent MUST NOT probe a connection whose requests carry no
+  `p`, and SHOULD NOT probe while it stays connected.
 - **AG-14.** An agent MUST answer a request for `__present__` on the static
-  topic of any class with `true`. The request changes nothing (META-3).
+  topic of any class with `true`: clients of vrpc-js 3.19.0 answer probes so
+  (section 13). The request changes nothing (META-3), and it shows the
+  connection's presence without telling that it answers probes.
 - **AG-15.** After every connection but its first, an agent that probes
-  SHOULD give each connection it watches a window to show that it is there:
-  any request whose `s` is the connection does. It SHOULD probe the
-  connections that have not shown themselves, at once and again within the
-  window. When the window runs out, the agent MUST treat a connection that
-  has answered a probe before and has not shown itself as if its presence
-  said `offline` (AG-11). It MUST NOT treat so a connection that never
-  answered a probe: it cannot tell a client that does not answer from one
-  that is gone. The window runs only while the agent is connected, and opens
-  anew on its next connection; it SHOULD be long enough for a client's own
-  reconnect.
+  SHOULD give each connection it watches whose requests carry `p` a window
+  to show that it is there: any request whose `s` is the connection does,
+  and so does the connection's presence `online`. Once its subscriptions of
+  their presence stand (AG-10), it SHOULD probe, on
+  `<connectionId>/__probe__`, the connections that have not shown
+  themselves, at once and again within the window. When the window runs
+  out, the agent MUST treat such a connection that has not shown itself as
+  if its presence said `offline` (AG-11), with the `clientId` its requests
+  named. It MUST NOT treat so a connection whose requests carry no `p`: it
+  cannot tell a client that does not answer from one that is gone. Nor a
+  connection whose presence the broker did not let it subscribe on this
+  connection (TR-7): no answer could arrive, and it SHOULD NOT probe it. The
+  window runs only while the agent is connected, and opens anew on its next
+  connection; it SHOULD be long enough for a client's own reconnect.
 
-A broker that refuses a client's `__present__`, or an agent's probe, keeps
-that connection from ever being judged by the window: it is watched as
-before, by its will alone.
+A probe's answer travels where the client's will travels, and where a
+client that ends says so itself (CL-4): a broker that lets a client publish
+its presence lets the answer through, and every agent that watches the
+connection hears one answer. A probe makes a client publish nothing but its
+own presence. A broker that refuses a client its own presence, or an agent
+the presence of the connections it serves, breaks more than probes; the
+policy of section 14 grants both.
 
-*In vrpc-js:* agents from 3.19.0 probe and clients from 3.19.0 answer. The
-window is the agent's `presenceWindow` option, 90 seconds by default (0 checks
-nothing), with probes at once and after a third and two thirds of it. A
-connection the window lets go of is reported as `clientGone`, with the
-`clientId` its last answer named.
+*In vrpc-js:* agents and clients after 3.19.0 do so; a client answers a
+tenth of a second after a probe, once for all the probes that arrived
+meanwhile. The window is the agent's
+`presenceWindow` option, 90 seconds by default (0 checks nothing), with
+probes at once and after a third and two thirds of it. A connection the
+window lets go of is reported as `clientGone`, with the `clientId` its
+requests named.
 
 ## 9. Calls
 
@@ -1048,9 +1065,18 @@ topic a subscription id names, so a client of version 4 reaches all of them
 with the subscriptions of CL-2.
 
 Probes (section 8.3) came to version 4 with vrpc-js 3.19.0 and need no
-version of their own: an agent learns from a connection's answer that it
-answers probes and never judges one that does not, and a client that does
-not know probes ignores them, as it ignores every message it cannot place.
+version of their own: an agent judges only a connection whose requests say
+that it answers probes (`p`), an agent that does not know `p` ignores it
+(MSG-5), and a client that does not know probes ignores them, as it ignores
+every message it cannot place. In vrpc-js 3.19.0 an agent probed every
+connection once when its watch began, and a client answered with a request
+for `__present__` on `<domain>/<agent>/__global__/__static__/__present__`.
+A broker that confines clients to the requests it knows refused it, and one
+that closes an MQTT 3.1.1 connection over a refused publish closed the
+client's connection, again at every new watch. Agents after 3.19.0 still
+answer that request (AG-14) and never probe a client of 3.19.0, whose
+requests carry no `p`; an agent of 3.19.0 hears no `online` presence and so
+never judges a client after 3.19.0, nor makes it send a request.
 
 Clients before vrpc-js 3.18 subscribe `<connectionId>/#` (CL-2). A broker
 that judges subscriptions by their filter refuses it (SEC-4), and such a
@@ -1110,8 +1136,8 @@ topics. The protocol is built so that topic permissions mean something.
   holds no class info for, a function the class does not declare. A
   subscription is declared by a call of its event function (section 12.3),
   so such a client subscribes only where the event function is declared;
-  it withdraws with `__unsubscribe__`, and answers probes with
-  `__present__`, anywhere.
+  it withdraws with `__unsubscribe__`, and answers probes with its presence,
+  on a topic of its own.
 
 A broker policy that follows these rules:
 
@@ -1140,10 +1166,10 @@ credential a broker can rely on.
   client's will goes out never hears it, and a broker that restarts
   publishes no will at all. An agent checks the connections it watches once
   it is back (section 8.3), but it can let go only of a connection that
-  answers probes. One that does not - vrpc-js before 3.19.0, the clients in
-  other languages at the time of writing, a broker that refuses the answer -
-  keeps its isolated instances and subscriptions on the agent until the
-  agent restarts.
+  says in its requests that it answers probes. One that does not - vrpc-js
+  3.19.0 and before, the clients in other languages at the time of
+  writing - keeps its isolated instances and subscriptions on the agent
+  until the agent restarts.
 - **QoS 0 loses messages.** A lost request or answer surfaces only as the
   caller's timeout.
 - **Unreachable requests are not answered.** A request for an instance that

@@ -45,6 +45,9 @@ const NamePattern = require('./namePattern')
 const nosideeffects = require('./nosideeffects')
 
 const VRPC_PROTOCOL_VERSION = 4
+// a probe is answered this long after it arrived, with one answer for all
+// that arrive meanwhile (section 8.3)
+const PROBE_ANSWER_DELAY_MS = 100
 
 // a function declared `@returns {Registration}` (or a promise of one)
 const DECLARED_REGISTRATION = /^(Promise\.?<\s*)?Registration\s*>?$/
@@ -158,6 +161,8 @@ class VrpcClient extends EventEmitter {
     this._mqttClientId = mqttClientId || this._createMqttClientId()
     this._tls = tls
     this._vrpcClientId = this._createVrpcClientId()
+    // the answer to a probe that is on its way (_answerProbe)
+    this._probeAnswer = null
     // the part of the connection id nobody else can learn: a broker that
     // confines a client to topics under its own mqtt client id keeps
     // every response, event and presence message of this connection
@@ -438,6 +443,9 @@ class VrpcClient extends EventEmitter {
           this._answerProbe(JSON.parse(message.toString()))
           return
         }
+        // the answer to a probe comes back on the subscription of its own
+        // connection: the agents' business
+        if (topic === `${this._vrpcConnectionId}/__clientInfo__`) return
         // AgentInfo message
         if (klass === '__agentInfo__') {
           const { status, hostname, version, v } = JSON.parse(
@@ -664,7 +672,8 @@ class VrpcClient extends EventEmitter {
       a: [instance, ...args],
       i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
       s: this._vrpcConnectionId,
-      v: VRPC_PROTOCOL_VERSION
+      v: VRPC_PROTOCOL_VERSION,
+      p: this._vrpcClientId
     }
     const proxy = await this._getProxy(agent, className, json)
     // no class info lists an isolated instance: its creator remembers it
@@ -733,7 +742,8 @@ class VrpcClient extends EventEmitter {
       a: [instance],
       i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
       s: this._vrpcConnectionId,
-      v: VRPC_PROTOCOL_VERSION
+      v: VRPC_PROTOCOL_VERSION,
+      p: this._vrpcClientId
     }
     const topic = `${this._domain}/${agent}/${className}/__static__/__delete__`
     await this._waitUntilInbox(json, agent)
@@ -801,7 +811,8 @@ class VrpcClient extends EventEmitter {
       a: wrapped,
       i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
       s: this._vrpcConnectionId,
-      v: VRPC_PROTOCOL_VERSION
+      v: VRPC_PROTOCOL_VERSION,
+      p: this._vrpcClientId
     }
     const topic = `${this._domain}/${agent}/${className}/__static__/${functionName}`
     this._declare(json, topic)
@@ -877,7 +888,8 @@ class VrpcClient extends EventEmitter {
       a: [],
       i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
       s: this._vrpcConnectionId,
-      v: VRPC_PROTOCOL_VERSION
+      v: VRPC_PROTOCOL_VERSION,
+      p: this._vrpcClientId
     }
     let special = '__callAll__'
     if (selection !== undefined) {
@@ -1226,7 +1238,8 @@ class VrpcClient extends EventEmitter {
       a,
       i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
       s: this._vrpcConnectionId,
-      v: VRPC_PROTOCOL_VERSION
+      v: VRPC_PROTOCOL_VERSION,
+      p: this._vrpcClientId
     }
     const topic = `${this._domain}/${agent}/${className}/${instance || '__static__'}/${f}`
     this._mqttPublish(topic, JSON.stringify(json))
@@ -1237,26 +1250,35 @@ class VrpcClient extends EventEmitter {
    * Answers an agent's probe: this connection is there (protocol, section
    * 8.3). An agent that was away from the broker cannot know whether a
    * connection's will went out meanwhile; one that hears nothing from a
-   * connection that answers probes treats it as gone. The answer is a
-   * request without side effects, on the agent's own static topic, and
-   * waits for nothing.
+   * connection that answers probes treats it as gone. The answer is this
+   * connection's presence `online`, on its own `__clientInfo__` - the topic
+   * of its will, which every agent that watches the connection listens to -
+   * so one answer reaches them all, and it is no request a broker could
+   * refuse. The answer goes out a moment after the probe, once for all the
+   * probes that arrive meanwhile: an answer follows every probe, so no agent
+   * asks in vain because another asked just before, and no clock is read.
    */
   _answerProbe (probe) {
     const agent = probe && probe.agent
     // the agent's name fills one topic level
     if (typeof agent !== 'string' || agent === '' || /[/+#]/.test(agent)) return
-    const json = {
-      c: '__global__',
-      f: '__present__',
-      a: [this._vrpcClientId],
-      i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
-      s: this._vrpcConnectionId,
-      v: VRPC_PROTOCOL_VERSION
-    }
-    this._mqttPublish(
-      `${this._domain}/${agent}/__global__/__static__/__present__`,
-      JSON.stringify(json)
-    )
+    // an answer is on its way: it answers this probe, too
+    if (this._probeAnswer) return
+    this._probeAnswer = setTimeout(() => {
+      this._probeAnswer = null
+      // a connection that went meanwhile has spoken by its will
+      if (!this._isConnected()) return
+      this._mqttPublish(
+        `${this._vrpcConnectionId}/__clientInfo__`,
+        JSON.stringify({
+          status: 'online',
+          clientId: this._vrpcClientId,
+          v: VRPC_PROTOCOL_VERSION
+        })
+      )
+    }, PROBE_ANSWER_DELAY_MS)
+    // an answer never keeps a process alive on its own
+    if (typeof this._probeAnswer.unref === 'function') this._probeAnswer.unref()
   }
 
   // withdraws by id on a protocol-4 agent, wherever it holds them (or, with
@@ -1271,7 +1293,8 @@ class VrpcClient extends EventEmitter {
       ),
       i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
       s: this._vrpcConnectionId,
-      v: VRPC_PROTOCOL_VERSION
+      v: VRPC_PROTOCOL_VERSION,
+      p: this._vrpcClientId
     }
     const topic = `${this._domain}/${agent}/${className}/__static__/__unsubscribe__`
     this._mqttPublish(topic, JSON.stringify(json))
@@ -1307,7 +1330,8 @@ class VrpcClient extends EventEmitter {
       a,
       i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
       s: this._vrpcConnectionId,
-      v: VRPC_PROTOCOL_VERSION
+      v: VRPC_PROTOCOL_VERSION,
+      p: this._vrpcClientId
     }
     const topic = `${this._domain}/${sub.agent}/${sub.className}/${sub.instance}/${f}`
     this._mqttPublish(topic, JSON.stringify(json))
@@ -1499,6 +1523,9 @@ class VrpcClient extends EventEmitter {
    */
   async end () {
     this._subscribeRetrier.cancel()
+    // whoever ends says `offline`, and nothing after it
+    clearTimeout(this._probeAnswer)
+    this._probeAnswer = null
     if (!this._client) return
     const client = this._client
     // ended from here on, whatever became of its transport before: a
@@ -1867,7 +1894,8 @@ class VrpcClient extends EventEmitter {
                 this._invokeId++ % Number.MAX_SAFE_INTEGER
               }`,
               s: this._vrpcConnectionId,
-              v: VRPC_PROTOCOL_VERSION
+              v: VRPC_PROTOCOL_VERSION,
+              p: this._vrpcClientId
             }
             this._mqttPublish(
               `${targetTopic}/${functionName}`,
@@ -1903,7 +1931,8 @@ class VrpcClient extends EventEmitter {
               this._invokeId++ % Number.MAX_SAFE_INTEGER
             }`,
             s: this._vrpcConnectionId,
-            v: VRPC_PROTOCOL_VERSION
+            v: VRPC_PROTOCOL_VERSION,
+            p: this._vrpcClientId
           }
           this._declare(json, `${targetTopic}/${functionName}`)
           this._mqttPublish(
@@ -1941,7 +1970,8 @@ class VrpcClient extends EventEmitter {
               this._invokeId++ % Number.MAX_SAFE_INTEGER
             }`,
             s: this._vrpcConnectionId,
-            v: VRPC_PROTOCOL_VERSION
+            v: VRPC_PROTOCOL_VERSION,
+            p: this._vrpcClientId
           }
           this._declare(json, `${targetTopic}/${functionName}`)
           this._mqttPublish(
@@ -2599,7 +2629,8 @@ class VrpcClient extends EventEmitter {
         a,
         i: `${this._instance}-${this._invokeId++ % Number.MAX_SAFE_INTEGER}`,
         s: this._vrpcConnectionId,
-        v: VRPC_PROTOCOL_VERSION
+        v: VRPC_PROTOCOL_VERSION,
+        p: this._vrpcClientId
       }
       if (l) json.l = l
       let answered
