@@ -2081,25 +2081,43 @@ class VrpcClient extends EventEmitter {
     return err
   }
 
+  /**
+   * Waits until an instance can be found: a class info lists it, and its
+   * agent is not offline (_getInstanceFromCache). A class info can bring
+   * that about, and so can an agent info: an agent that comes back lists
+   * the instances it listed before, and nothing is new then.
+   */
   async _waitForInstance (instance, options = {}) {
     return new Promise((resolve, reject) => {
-      const handler =
-        timer =>
-          (instances, { agent, className }) => {
-            if (instances.includes(instance)) {
-              if (options.agent && agent !== options.agent) return
-              if (options.className && className !== options.className) return
-              clearTimeout(timer)
-              this.removeListener('instanceNew', handler)
-              resolve({ agent, className, instance })
-            }
-          }
+      const check = () => {
+        const found = this._getInstanceFromCache(instance, options)
+        if (!found) return
+        settle()
+        resolve(found)
+      }
+      const onClass = ({ instances }) => {
+        if ((instances || []).includes(instance)) check()
+      }
+      const onAgent = ({ agent, status }) => {
+        if (status === 'offline') return
+        const { classes = {} } = this._agents[agent] || {}
+        const lists = Object.values(classes).some(({ instances }) =>
+          (instances || []).includes(instance)
+        )
+        if (lists) check()
+      }
+      const settle = () => {
+        clearTimeout(timer)
+        this.removeListener('class', onClass)
+        this.removeListener('agent', onAgent)
+      }
       const timer = setTimeout(() => {
-        this.removeListener('instanceNew', handler(timer))
+        settle()
         const msg = `Could not find instance: ${instance} (> ${this._timeout} ms)`
         reject(new Error(msg))
       }, this._timeout)
-      this.on('instanceNew', handler(timer))
+      this.on('class', onClass)
+      this.on('agent', onAgent)
     })
   }
 
