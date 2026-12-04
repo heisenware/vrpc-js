@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **An agent or a client that connects anew subscribes afresh, and hears what the broker answers**: after a reconnect mqtt.js subscribed again by itself, in one packet whose answer nobody heard. So an agent announced itself, and a client counted its inbox as standing, without waiting for the broker's answer, and a subscription the broker refused at that moment stayed refused: not reported, never tried again, the peer deaf on that topic until its next connection - a client whose inbox was refused got no answer to any call. An authorization service that is away while a broker restarts refuses just so. Now agents and clients subscribe everything themselves on every connection (`resubscribe: false`), an agent its instances in one packet; an agent announces itself and a client sends its requests once the broker has answered, and both report a refusal as `SUBSCRIBE_FAILED` and try it again (protocol, AG-1, CL-2 and TR-7). The Node and the browser agent alike.
+
 ## [3.19.0] - Dec 3 2026
 
 ### Security

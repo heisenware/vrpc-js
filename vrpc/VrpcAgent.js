@@ -239,6 +239,10 @@ class VrpcAgent extends EventEmitter {
       // authorization service that is briefly away refuses, too, and an
       // agent must come back when it does (mqtt >= 5 stops otherwise)
       reconnectOnConnackError: true,
+      // every connection subscribes afresh, here (_handleConnect): mqtt.js
+      // would do it by itself after a reconnect, in one packet whose answer
+      // nobody hears - a refusal went unnoticed and was never retried
+      resubscribe: false,
       clientId: this._mqttClientId,
       ...VrpcAgent._tlsOptions(this._tls),
       will: {
@@ -467,7 +471,8 @@ class VrpcAgent extends EventEmitter {
 
   /**
    * Subscribes topic(s); `onSettled` is called once the broker has
-   * answered (granted, refused or failed alike).
+   * answered (granted, refused or failed alike), with the topics it
+   * granted.
    *
    * @private
    */
@@ -519,7 +524,7 @@ class VrpcAgent extends EventEmitter {
             this._log.debug(`Already subscribed to topic '${topic}'`)
           }
         }
-        if (onSettled) onSettled()
+        if (onSettled) onSettled(granted.map(x => x.topic))
       }
     )
   }
@@ -664,16 +669,25 @@ class VrpcAgent extends EventEmitter {
         `Problem during initial topic subscription: ${err.message}`
       )
     }
-    // all pre-existing instances
+    // all pre-existing instances, in one packet: an agent that connects
+    // anew has as many of them as it served before
+    const instances = []
     for (const [
       instanceId,
       { className }
     ] of VrpcAdapter._instances.entries()) {
-      batches.push(this._methodsTopic(className, instanceId))
+      instances.push(this._methodsTopic(className, instanceId))
     }
+    if (instances.length > 0) batches.push(instances)
     // what the broker retains of this agent's classes: an earlier run's
     // class that is no longer offered is cleared (_sweepClassInfo)
     batches.push(`${this._baseTopic}/+/__classInfoConcise__`)
+    // the presence of every connection it watches: its will arrives there
+    const presence = Array.from(
+      this._watched,
+      connectionId => `${connectionId}/__clientInfo__`
+    )
+    if (presence.length > 0) batches.push(presence)
     let pending = batches.length
     const announce = () => {
       // a connection that ended meanwhile announces nothing: the next

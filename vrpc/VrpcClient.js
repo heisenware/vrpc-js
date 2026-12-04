@@ -314,6 +314,11 @@ class VrpcClient extends EventEmitter {
       // a refused CONNACK is retried like any other failed attempt (see
       // VrpcAgent): whoever wants a refusal to be final ends the client
       reconnectOnConnackError: true,
+      // every connection subscribes afresh, below: mqtt.js would do it by
+      // itself after a reconnect, in one packet whose answer nobody hears -
+      // the inbox counted as standing before the broker had answered, and
+      // a refusal went unnoticed and was never retried
+      resubscribe: false,
       will: {
         topic: `${this._vrpcConnectionId}/__clientInfo__`,
         payload: JSON.stringify({
