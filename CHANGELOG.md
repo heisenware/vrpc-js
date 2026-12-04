@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **`delete` takes `noWait`, as it always read it**: `delete` finds its instance as `getInstance` does, and `noWait: true` fails it at once when the client does not know the instance, instead of waiting for it up to `timeout`. 3.20.0 named the option unknown and without effect - `delete: the option "noWait" is not known and has no effect` - and its declarations refused it, though it had its effect all along. It is now listed, documented and declared.
+- **The declarations know all of a client's and an agent's emitter**: both are an EventEmitter of Node's, but the declarations listed only a part of one: `setMaxListeners` and `getMaxListeners` were missing, and a program whose one client serves many listeners did not compile where it raised the limit. They are declared now, and with them the rest that was left out: `prependListener`, `prependOnceListener`, `listeners`, `rawListeners` and `eventNames`.
+
 ## [3.20.0] - Dec 4 2026
 
 ### Added

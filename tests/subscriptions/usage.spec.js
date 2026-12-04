@@ -182,6 +182,12 @@ describe('what a caller gets wrong is said', function () {
       })
       await other.connect()
       await other.callStatic({ className: 'Kiln', functionName: 'rated', args: [] })
+      await other.getInstance('k1', { className: 'Kiln', noWait: true })
+      // delete finds its instance as getInstance does: noWait fails at once
+      const began = Date.now()
+      const gone = await failure(() => other.delete('nowhere', { className: 'Kiln', noWait: true }))
+      assert.equal(gone.message, 'Could not find instance: nowhere')
+      assert.isBelow(Date.now() - began, 500)
       await other.end()
       assert.deepEqual(warnings, [])
     })

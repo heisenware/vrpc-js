@@ -71,7 +71,7 @@ const OPTIONS = {
   updateCredentials: ['username', 'password', 'token'],
   create: ['agent', 'className', 'instance', 'args', 'cacheProxy', 'isIsolated'],
   getInstance: ['agent', 'className', 'noWait'],
-  delete: ['agent', 'className'],
+  delete: ['agent', 'className', 'noWait'],
   callStatic: ['agent', 'className', 'functionName', 'args'],
   callAll: ['agent', 'className', 'functionName', 'args', 'instances'],
   getSubscriptions: ['callback'],
@@ -791,6 +791,7 @@ class VrpcClient extends EventEmitter {
    * @param {Object} [options] Explicitly define agent and class
    * @param {String} options.className Name of the instance's class
    * @param {String} options.agent Agent name. If not provided class default is used as priority hit
+   * @param {Boolean} [options.noWait=false] If true immediately fail if instance could not be found in local cache
    * @returns {Promise<Boolean>} true if successful, false otherwise
    */
   async delete (instance, options = {}) {

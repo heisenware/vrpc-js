@@ -28,9 +28,10 @@ export interface TlsOptions {
   rejectUnauthorized?: boolean
 }
 
-// the part of Node's EventEmitter the classes below offer, with the events
-// each of them emits (no dependency on Node's own types: a browser project
-// has none)
+// Node's EventEmitter as the classes below are one, with the events each of
+// them emits (no dependency on Node's own types: a browser project has
+// none). All of it: a function left out here is one a program cannot call
+// without the compiler refusing it.
 // any name but those of the events listed: a known event takes its own
 // listener and nothing else
 type OtherEvent<Events, E> = E extends keyof Events ? never : E
@@ -46,9 +47,18 @@ interface Emitter<Events> {
   addListener<E extends string | symbol> (event: OtherEvent<Events, E>, listener: (...args: any[]) => void): this
   removeListener<E extends keyof Events> (event: E, listener: Events[E]): this
   removeListener<E extends string | symbol> (event: OtherEvent<Events, E>, listener: (...args: any[]) => void): this
+  prependListener<E extends keyof Events> (event: E, listener: Events[E]): this
+  prependListener<E extends string | symbol> (event: OtherEvent<Events, E>, listener: (...args: any[]) => void): this
+  prependOnceListener<E extends keyof Events> (event: E, listener: Events[E]): this
+  prependOnceListener<E extends string | symbol> (event: OtherEvent<Events, E>, listener: (...args: any[]) => void): this
   removeAllListeners (event?: string | symbol): this
   emit (event: string | symbol, ...args: any[]): boolean
   listenerCount (event: string | symbol): number
+  listeners (event: string | symbol): Function[]
+  rawListeners (event: string | symbol): Function[]
+  eventNames (): Array<string | symbol>
+  setMaxListeners (n: number): this
+  getMaxListeners (): number
 }
 
 // ------------------------------------------------------- event functions
@@ -419,7 +429,7 @@ export class VrpcClient {
   /** A proxy to an instance that exists; waits for it up to `timeout` */
   getInstance<T = any> (instance: string, options?: GetInstanceOptions): Promise<Remote<T>>
   /** Deletes an instance; resolves `false` when the agent had none of that name */
-  delete (instance: string, options?: InstanceOptions): Promise<boolean>
+  delete (instance: string, options?: GetInstanceOptions): Promise<boolean>
   /** Calls a static function of a class */
   callStatic<R = any> (options: CallStaticOptions): Promise<R>
   /** Calls one function on every instance of a class, or on those selected */

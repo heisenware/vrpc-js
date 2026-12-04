@@ -186,9 +186,21 @@ async function use (): Promise<void> {
     if (answered.vrpc) console.log(answered.vrpc.agent, answered.vrpc.message)
   }
 
+  // a client shared by many listeners raises the limit of its emitter; it
+  // is an emitter of Node's with all that one has
+  client.setMaxListeners(client.getMaxListeners() + 10)
+  client.prependListener('agent', ({ agent }) => console.log(agent))
+  client.prependOnceListener('connect', () => {})
+  const heard: number = client.listeners('agent').length + client.rawListeners('lost').length
+  const eventNames: Array<string | symbol> = client.eventNames()
+  agent.setMaxListeners(0)
+  // @ts-expect-error a known event takes its own listener, prepended or not
+  client.prependListener('agent', (info: number) => info)
+  // one the client does not know fails at once, as with getInstance
+  await client.delete('pantry', { agent: 'house', noWait: true })
   const deleted: boolean = await client.delete('kitchen', { agent: 'house' })
   await client.end()
-  console.log(n, wrong, subscribed, alarm, id, anything, looseId, sum, agents, instances, deleted)
+  console.log(n, wrong, subscribed, alarm, id, anything, looseId, sum, agents, instances, deleted, heard, eventNames)
 }
 
 // a proxy of a class that extends an emitter: `on` answers a promise

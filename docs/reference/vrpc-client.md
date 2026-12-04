@@ -295,6 +295,7 @@ client information, or provide an object with explicit meta data.
 - [options] <code>Object</code> - Explicitly define agent and class
     - .className <code>String</code> - Name of the instance's class
     - .agent <code>String</code> - Agent name. If not provided class default is used as priority hit
+    - [.noWait] <code>Boolean</code> <code> = false</code> - If true immediately fail if instance could not be found in local cache
 
 
 * * *
