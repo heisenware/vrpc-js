@@ -370,8 +370,9 @@ describe('vrpc-client', () => {
             className: 'Foo'
           }),
         {
+          // how long it waited, and for what
           message:
-            'Connection to class "Foo" on agent "doesNotExist" and domain "test.vrpc" timed out (> 5000 ms)'
+            /^Connection to class "Foo" on agent "doesNotExist" and domain "test\.vrpc" timed out \(> 5000 ms\): no agent "doesNotExist" is known in domain "test\.vrpc" \(online: .*agent1.*\)$/
         }
       )
     })
@@ -385,7 +386,7 @@ describe('vrpc-client', () => {
           }),
         {
           message:
-            'Connection to class "DoesNotExist" on agent "agent1" and domain "test.vrpc" timed out (> 5000 ms)'
+            /^Connection to class "DoesNotExist" on agent "agent1" and domain "test\.vrpc" timed out \(> 5000 ms\): agent "agent1" is online and offers no class "DoesNotExist" \(it offers: .*Foo.*\)$/
         }
       )
     })

@@ -43,6 +43,7 @@ const SubscribeRetrier = require('./SubscribeRetrier')
 const ReconnectBackoff = require('./ReconnectBackoff')
 const NamePattern = require('./namePattern')
 const nosideeffects = require('./nosideeffects')
+const usage = require('./usage')
 
 const VRPC_PROTOCOL_VERSION = 4
 // a probe is answered this long after it arrived, with one answer for all
@@ -58,6 +59,50 @@ const REMOVER = /^(off|remove|unmonitor|unsignal)/
 // mqtt clients this client ended on purpose: the 'client disconnecting'
 // workaround must never revive one of them
 const ENDED = new WeakSet()
+
+// the options each function reads: any other is named, once (usage.js)
+const OPTIONS = {
+  VrpcClient: [
+    'domain', 'agent', 'broker', 'token', 'username', 'password', 'timeout',
+    'log', 'bestEffort', 'mqttClientId', 'identity', 'keepalive',
+    'requiresSchema', 'nosideeffects', 'tls'
+  ],
+  connect: ['keepTrying'],
+  updateCredentials: ['username', 'password', 'token'],
+  create: ['agent', 'className', 'instance', 'args', 'cacheProxy', 'isIsolated'],
+  getInstance: ['agent', 'className', 'noWait'],
+  delete: ['agent', 'className'],
+  callStatic: ['agent', 'className', 'functionName', 'args'],
+  callAll: ['agent', 'className', 'functionName', 'args', 'instances'],
+  getSubscriptions: ['callback'],
+  getRegistrations: ['agent', 'className', 'instance'],
+  endRegistration: ['agent', 'className', 'instance', 'functionName', 'args', 'by'],
+  getAvailableAgents: ['mustBeOnline'],
+  getAvailableClasses: ['agent', 'mustBeOnline'],
+  getAvailableInstances: ['agent', 'className', 'mustBeOnline'],
+  getAvailableMemberFunctions: ['agent', 'className', 'mustBeOnline'],
+  getAvailableStaticFunctions: ['agent', 'className', 'mustBeOnline']
+}
+
+// how each call is written, for a caller who wrote it otherwise
+const SHAPES = {
+  VrpcClient: 'new VrpcClient({ domain, broker, ... })',
+  connect: 'connect({ keepTrying })',
+  updateCredentials: 'updateCredentials({ username, password, token })',
+  create: 'create({ agent, className, instance, args })',
+  getInstance: 'getInstance(instance, { agent, className })',
+  delete: 'delete(instance, { agent, className })',
+  callStatic: 'callStatic({ agent, className, functionName, args })',
+  callAll: 'callAll({ agent, className, functionName, args })',
+  getSubscriptions: 'getSubscriptions({ callback })',
+  getRegistrations: 'getRegistrations({ agent, className, instance })',
+  endRegistration: 'endRegistration({ agent, className, instance, functionName, args })',
+  getAvailableAgents: 'getAvailableAgents({ mustBeOnline })',
+  getAvailableClasses: 'getAvailableClasses({ agent })',
+  getAvailableInstances: 'getAvailableInstances({ agent, className })',
+  getAvailableMemberFunctions: 'getAvailableMemberFunctions({ agent, className })',
+  getAvailableStaticFunctions: 'getAvailableStaticFunctions({ agent, className })'
+}
 
 /**
  * Client capable of creating proxy objects and remotely calling
@@ -84,15 +129,15 @@ class VrpcClient extends EventEmitter {
    * @param {Boolean} [options.bestEffort=true] If true, message will be sent with best effort, i.e. no caching if offline
    * @param {String} [options.mqttClientId='<generated()>'] Explicitly sets the mqtt client id
    * @param {String} [options.identity] Explicitly sets a vrpc client identity
-   * @param {String} [options.keepalive] Sets the MQTT keepalive interval (in seconds). In browsers the ping runs on a Web Worker timer, so a hidden tab keeps its session
+   * @param {Number} [options.keepalive=30] Sets the MQTT keepalive interval (in seconds). In browsers the ping runs on a Web Worker timer, so a hidden tab keeps its session
    * @param {Boolean} [options.requiresSchema=false] If true, any available schema information is shipped
    * @param {Boolean} [options.nosideeffects=false] If true, the client only observes: it sends no request for a function the class info does not declare free of side effects (protocol, section 16.3) - such a call, a `callAll` and an `unregisterAgent` reject at once, before anything reaches the broker. Implies `requiresSchema`
+   * @param {Object} [options.tls] TLS settings for a secure broker: `{ ca, rejectUnauthorized }`. Without it the broker's certificate is not verified (the historical behaviour); with `ca` the broker must present a chain the given certificates anchor.
    * @example
    * const client = new VrpcClient({
    *   domain: 'vrpc',
    *   broker: 'mqtts://broker.hivemq.com:8883'
    * })
-   * @param {Object} [obj.tls] TLS settings for a secure broker: `{ ca, rejectUnauthorized }`. Without it the broker's certificate is not verified (the historical behaviour); with `ca` the broker must present a chain the given certificates anchor.
    */
   constructor ({
     token,
@@ -111,6 +156,7 @@ class VrpcClient extends EventEmitter {
     nosideeffects: observes = false,
     tls = null
   } = {}) {
+    usage.expectOptions(SHAPES.VrpcClient, arguments[0])
     super()
     // domain sanity check
     if (!domain) throw new Error('The domain must be specified')
@@ -211,6 +257,16 @@ class VrpcClient extends EventEmitter {
       subscribe: (topics, options) => this._mqttSubscribe(topics, options).catch(() => {}),
       log: this._log
     })
+    // the options nobody reads that were named already (_usage)
+    this._namedOptions = new Set()
+    usage.warnUnknown(this._log, 'VrpcClient', arguments[0], OPTIONS.VrpcClient)
+  }
+
+  // a call written otherwise than SHAPES shows is refused in words, and an
+  // option nobody reads is named once
+  _usage (name, options) {
+    usage.expectOptions(SHAPES[name], options)
+    usage.warnUnknown(this._log, name, options, OPTIONS[name], this._namedOptions)
   }
 
   /**
@@ -296,6 +352,7 @@ class VrpcClient extends EventEmitter {
    * }
    */
   async connect ({ keepTrying = false } = {}) {
+    this._usage('connect', arguments[0])
     if (this._client && this._client.connected) {
       if (this._inboxReady) return
       // connected, its subscriptions on their way: waited for, never ended
@@ -576,6 +633,7 @@ class VrpcClient extends EventEmitter {
    * @param {String} [credentials.token] Access token
    */
   updateCredentials ({ username, password, token } = {}) {
+    this._usage('updateCredentials', arguments[0])
     if (username !== undefined) this._username = username
     if (password !== undefined) this._password = password
     if (token !== undefined) this._token = token
@@ -629,9 +687,9 @@ class VrpcClient extends EventEmitter {
    * @param {Array} [options.args] Positional arguments for the constructor call
    * @param {String} [options.agent] Agent name. If not provided class default
    * is used
-   * @param {bool} [options.cacheProxy=false] If true the proxy object for a
+   * @param {Boolean} [options.cacheProxy=false] If true the proxy object for a
    * given instance is cached and (re-)used in subsequent calls
-   * @param {bool} [options.isIsolated=false] If true the created proxy will be
+   * @param {Boolean} [options.isIsolated=false] If true the created proxy will be
    * visible only to the client who created it
    * @returns {Promise<Proxy>} Object reflecting a proxy to the original object
    * which is handled by the agent
@@ -662,6 +720,8 @@ class VrpcClient extends EventEmitter {
     cacheProxy = false,
     isIsolated = false
   } = {}) {
+    this._usage('create', arguments[0])
+    usage.expectArgs(SHAPES.create, args)
     if (!this._isConnected()) {
       throw new Error('Client is not connected')
     }
@@ -706,10 +766,12 @@ class VrpcClient extends EventEmitter {
    * @param {Object} [options] Explicitly define agent and class
    * @param {String} [options.className] Name of the instance's class
    * @param {String} [options.agent] Agent name. If not provided class default is used as priority hit
-   * @param {bool} [options.noWait=false] If true immediately fail if instance could not be found in local cache
+   * @param {Boolean} [options.noWait=false] If true immediately fail if instance could not be found in local cache
    * @returns {Promise<Proxy>} Proxy object reflecting the remotely existing instance
    */
   async getInstance (instance, options = {}) {
+    usage.expectName(SHAPES.getInstance, "The instance's name", instance)
+    this._usage('getInstance', options)
     if (!this._isConnected()) {
       throw new Error('Client is not connected')
     }
@@ -732,6 +794,8 @@ class VrpcClient extends EventEmitter {
    * @returns {Promise<Boolean>} true if successful, false otherwise
    */
   async delete (instance, options = {}) {
+    usage.expectName(SHAPES.delete, "The instance's name", instance)
+    this._usage('delete', options)
     if (!this._isConnected()) {
       throw new Error('Client is not connected')
     }
@@ -791,6 +855,8 @@ class VrpcClient extends EventEmitter {
     args = [],
     agent = this._agent
   } = {}) {
+    this._usage('callStatic', arguments[0])
+    usage.expectArgs(SHAPES.callStatic, args)
     if (!this._isConnected()) {
       throw new Error('Client is not connected')
     }
@@ -860,6 +926,8 @@ class VrpcClient extends EventEmitter {
     agent = this._agent,
     instances
   } = {}) {
+    this._usage('callAll', arguments[0])
+    usage.expectArgs(SHAPES.callAll, args)
     if (!this._isConnected()) {
       throw new Error('Client is not connected')
     }
@@ -1148,6 +1216,7 @@ class VrpcClient extends EventEmitter {
    * while its agent is offline (it is declared again once the agent is back)
    */
   getSubscriptions ({ callback } = {}) {
+    this._usage('getSubscriptions', arguments[0])
     if (callback && this._isEmitter(callback)) {
       callback = this._emitterCallback(callback, { readOnly: true })
       if (!callback) return []
@@ -1187,6 +1256,7 @@ class VrpcClient extends EventEmitter {
    * @returns {Promise<Array.<Object>>} The registrations
    */
   async getRegistrations ({ className, instance, agent = this._agent } = {}) {
+    this._usage('getRegistrations', arguments[0])
     return this._callProtocol({ className, instance, agent }, '__registrations__', [])
   }
 
@@ -1211,6 +1281,8 @@ class VrpcClient extends EventEmitter {
     args = [],
     by = null
   } = {}) {
+    this._usage('endRegistration', arguments[0])
+    usage.expectArgs(SHAPES.endRegistration, args)
     return this._callProtocol({ className, instance, agent }, '__end__', [
       functionName,
       args,
@@ -1370,6 +1442,7 @@ class VrpcClient extends EventEmitter {
    * @returns {Array} Array of agent names.
    */
   getAvailableAgents ({ mustBeOnline = true } = {}) {
+    this._usage('getAvailableAgents', arguments[0])
     const agents = []
     if (mustBeOnline) {
       // loop agents
@@ -1391,6 +1464,7 @@ class VrpcClient extends EventEmitter {
    * @returns {Array} Array of class names.
    */
   getAvailableClasses ({ agent = this._agent, mustBeOnline = true } = {}) {
+    this._usage('getAvailableClasses', arguments[0])
     if (agent === '*') throw new Error('Agent must be specified')
     if (!this._agents[agent]) return []
     const { classes, status } = this._agents[agent]
@@ -1412,6 +1486,7 @@ class VrpcClient extends EventEmitter {
     agent = this._agent,
     mustBeOnline = true
   } = {}) {
+    this._usage('getAvailableInstances', arguments[0])
     if (agent === '*') throw new Error('Agent must be specified')
     if (!this._agents[agent]) return []
     const { classes, status } = this._agents[agent]
@@ -1433,6 +1508,7 @@ class VrpcClient extends EventEmitter {
     agent = this._agent,
     mustBeOnline = true
   } = {}) {
+    this._usage('getAvailableMemberFunctions', arguments[0])
     if (agent === '*') throw new Error('Agent must be specified')
     if (!this._agents[agent]) return []
     const { classes, status } = this._agents[agent]
@@ -1456,6 +1532,7 @@ class VrpcClient extends EventEmitter {
     agent = this._agent,
     mustBeOnline = true
   } = {}) {
+    this._usage('getAvailableStaticFunctions', arguments[0])
     if (agent === '*') throw new Error('Agent must be specified')
     if (!this._agents[agent]) return []
     const { classes, status } = this._agents[agent]
@@ -1795,7 +1872,9 @@ class VrpcClient extends EventEmitter {
         this._inboxWaiters.delete(checkClass)
         reject(
           new Error(
-            `Connection to class "${className}" on agent "${agent}" and domain "${this._domain}" timed out (> ${this._timeout} ms)`
+            `Connection to class "${className}" on agent "${agent}" and domain "${this._domain}" timed out (> ${this._timeout} ms)${this._because(
+              this._whyNoClass(agent, className)
+            )}`
           )
         )
       }, this._timeout)
@@ -1840,6 +1919,85 @@ class VrpcClient extends EventEmitter {
       this._agents[agent].status === 'online' &&
       this._agents[agent].classes[className]
     )
+  }
+
+  // a timeout says how long this client waited; what follows the colon
+  // says for what, as far as the agents' announcements tell
+  _because (reason) {
+    return reason ? `: ${reason}` : ''
+  }
+
+  // why an agent cannot answer, or an empty string
+  _whyNoAgent (agent) {
+    if (agent === '*') {
+      return 'no agent was named - pass "agent" with the call, or a default agent to the client'
+    }
+    const info = this._agents[agent]
+    if (!info || !info.status) {
+      const online = Object.keys(this._agents).filter(
+        name => this._agents[name].status === 'online'
+      )
+      return `no agent "${agent}" is known in domain "${this._domain}" (online: ${usage.listed(online)})`
+    }
+    return info.status === 'online' ? '' : `agent "${agent}" is offline`
+  }
+
+  // why a class did not come online
+  _whyNoClass (agent, className) {
+    const noAgent = this._whyNoAgent(agent)
+    if (noAgent) return noAgent
+    const { classes } = this._agents[agent]
+    if (classes[className]) return ''
+    return `agent "${agent}" is online and offers no class "${className}" (it offers: ${usage.listed(
+      Object.keys(classes)
+    )})`
+  }
+
+  // why a request got no answer: an agent subscribes the static functions
+  // its class info lists and the instances that exist, so a request for
+  // anything else reaches nobody
+  _whyUnanswered (agent, context, f) {
+    const noAgent = this._whyNoAgent(agent)
+    if (noAgent) return noAgent
+    const { classes } = this._agents[agent]
+    const names = list => (list || []).map(x => this._stripSignature(x))
+    const info = classes[context]
+    if (info) {
+      // the protocol's own functions are served for every class
+      if (typeof f !== 'string' || f.startsWith('__')) return ''
+      const statics = names(info.staticFunctions)
+      if (statics.includes(f)) return ''
+      if (names(info.memberFunctions).includes(f)) {
+        return `"${f}" is a member function of class "${context}" - call it on an instance`
+      }
+      return `class "${context}" of agent "${agent}" lists no static function "${f}" (it lists: ${usage.listed(
+        statics.filter(x => !x.startsWith('__'))
+      )})`
+    }
+    const listed = Object.values(classes).some(({ instances }) =>
+      (instances || []).includes(context)
+    )
+    const own = Array.from(this._ownIsolated.values()).some(
+      x => x.agent === agent && x.instance === context
+    )
+    return listed || own
+      ? ''
+      : `agent "${agent}" lists no instance "${context}" - it was deleted, or never existed`
+  }
+
+  // why an instance was not found: an agent that lists it and is offline
+  _whyNoInstance (instance, { agent, className } = {}) {
+    for (const [name, info] of Object.entries(this._agents)) {
+      if (agent && agent !== '*' && agent !== name) continue
+      if (info.status === 'online') continue
+      for (const [klass, { instances }] of Object.entries(info.classes)) {
+        if (className && className !== klass) continue
+        if ((instances || []).includes(instance)) {
+          return `agent "${name}" lists it and is offline`
+        }
+      }
+    }
+    return ''
   }
 
   _createProxy (agent, className, instance) {
@@ -2008,7 +2166,13 @@ class VrpcClient extends EventEmitter {
       const call = `Function call "${c}::${f}()" on agent "${agent}"`
       const timer = setTimeout(() => {
         forget()
-        reject(new Error(`${call} timed out (> ${this._timeout} ms)`))
+        reject(
+          new Error(
+            `${call} timed out (> ${this._timeout} ms)${this._because(
+              this._whyUnanswered(agent, c, f)
+            )}`
+          )
+        )
       }, this._timeout)
       const lose = reason => {
         clearTimeout(timer)
@@ -2143,7 +2307,9 @@ class VrpcClient extends EventEmitter {
       }
       const timer = setTimeout(() => {
         settle()
-        const msg = `Could not find instance: ${instance} (> ${this._timeout} ms)`
+        const msg = `Could not find instance: ${instance} (> ${this._timeout} ms)${this._because(
+          this._whyNoInstance(instance, options)
+        )}`
         reject(new Error(msg))
       }, this._timeout)
       this.on('class', onClass)

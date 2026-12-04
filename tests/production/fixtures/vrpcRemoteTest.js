@@ -48,9 +48,10 @@ describe('An instance of the VrpcClient class', () => {
         })
         assert.fail()
       } catch (err) {
-        assert.equal(
+        // how long it waited, and for what
+        assert.match(
           err.message,
-          'Connection to class "DoesNotExist" on agent "js" and domain "test.vrpc" timed out (> 12000 ms)'
+          /^Connection to class "DoesNotExist" on agent "js" and domain "test\.vrpc" timed out \(> 12000 ms\): agent "js" is online and offers no class "DoesNotExist" \(it offers: .*TestClass.*\)$/
         )
       }
     })
@@ -199,9 +200,9 @@ describe('An instance of the VrpcClient class', () => {
           })
           assert.fail()
         } catch (err) {
-          assert.equal(
+          assert.match(
             err.message,
-            'Function call "TestClass::doesNotExist()" on agent "js" timed out (> 12000 ms)'
+            /^Function call "TestClass::doesNotExist\(\)" on agent "js" timed out \(> 12000 ms\): class "TestClass" of agent "js" lists no static function "doesNotExist" \(it lists: .*\)$/
           )
         }
       })

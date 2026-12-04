@@ -9,6 +9,7 @@ const VrpcAdapter = require('./VrpcAdapter')
 const SubscribeRetrier = require('./SubscribeRetrier')
 const ReconnectBackoff = require('./ReconnectBackoff')
 const PresenceCheck = require('./PresenceCheck')
+const usage = require('./usage')
 
 const VRPC_PROTOCOL_VERSION = 4
 
@@ -108,7 +109,7 @@ class VrpcAgent extends EventEmitter {
    * @param {String} [obj.version=''] The (user-defined) version of this agent
    * @param {String} [obj.mqttClientId='<generated()>'] Explicitly set the mqtt client id.
    * @param {Object} [obj.tls] TLS settings for a secure broker: `{ ca, rejectUnauthorized }`. Without it the broker's certificate is not verified (the historical behaviour); with `ca` the broker must present a chain the given certificates anchor.
-   * @param {Number} [obj.presenceWindow=90000] After the agent connected anew, the milliseconds a client connection that holds something here has to show that it is still there; one that does not is treated as gone (see the 'clientGone' event). It must fit a client's own reconnect. Only connections whose requests say that they answer probes (vrpc-js clients after 3.19.0) are ever judged so, and nobody is probed while the agent stays connected; 0 checks nothing.
+   * @param {Number} [obj.presenceWindow=90000] After the agent connected anew, the milliseconds a client connection that holds something here has to show that it is still there; one that does not is treated as gone (see the 'clientGone' event). It must fit a client's own reconnect. Only connections whose requests say that they answer probes (vrpc-js clients from 3.20.0) are ever judged so, and nobody is probed while the agent stays connected; 0 checks nothing.
    *
    * @example
    * const agent = new Agent({
@@ -130,6 +131,7 @@ class VrpcAgent extends EventEmitter {
     tls = null,
     presenceWindow = 90000
   } = {}) {
+    usage.expectOptions('new VrpcAgent({ domain, agent, broker, ... })', arguments[0])
     super()
     this._validateDomain(domain)
     this._validateAgent(agent)
@@ -151,6 +153,11 @@ class VrpcAgent extends EventEmitter {
     } else {
       this._log = log
     }
+    // an option nobody reads is named, not ignored in silence
+    usage.warnUnknown(this._log, 'VrpcAgent', arguments[0], [
+      'domain', 'agent', 'broker', 'token', 'username', 'password', 'log',
+      'bestEffort', 'version', 'mqttClientId', 'tls', 'presenceWindow'
+    ])
     this._baseTopic = `${this._domain}/${this._agent}`
     VrpcAdapter.onCallback(this._handleVrpcCallback.bind(this))
     // a deleted instance whose dispose failed is gone anyway: say why
@@ -336,7 +343,7 @@ class VrpcAgent extends EventEmitter {
    * @param {String} [options.instance] Name of the created instance. If not
    * provided an id will be generated
    * @param {Array} [options.args] Positional arguments for the constructor call
-   * @param {bool} [options.isIsolated=false] If true the created instance will
+   * @param {Boolean} [options.isIsolated=false] If true the created instance will
    * be visible only to the client who created it
    * @returns {Object} The real instance (not a proxy!)
    */

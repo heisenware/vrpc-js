@@ -7,7 +7,14 @@ send and receive.
 
 ## A call times out
 
-`Function call "<context>::<function>()" on agent "<agent>" timed out`
+`Function call "<context>::<function>()" on agent "<agent>" timed out (> 12000 ms)`
+
+From 3.20.0 the message goes on, after a colon, with what the client can
+tell from the agents' announcements: that the agent is offline or unknown,
+that the class lists no such static function (and which it lists), that the
+function is a member function, or that the agent lists no such instance.
+Without such an ending the request was sent to an agent that should have
+answered.
 
 | Cause | Check |
 | --- | --- |
@@ -23,7 +30,10 @@ send and receive.
 `Connection to class "<class>" on agent "<agent>" and domain "<domain>" timed out (> 12000 ms)`
 
 The client waits for the agent to announce the class before it sends a
-call, a `create` or a `getInstance`, and gave up.
+call, a `create` or a `getInstance`, and gave up. From 3.20.0 the message
+ends with what it waited for: `... : agent "a1" is online and offers no
+class "Termostat" (it offers: Thermostat)`, or that no agent of that name
+is known and which agents are online.
 
 | Cause | Check |
 | --- | --- |
@@ -46,6 +56,24 @@ is unknown.
 | `the agent went offline` | the agent's will arrived while a promise of it was pending. |
 | `the agent connected anew` | the agent announced itself from a new connection - it restarted, or its connection was taken over - while a promise of it was pending. |
 | `the client ended` | `client.end()` was called while the call waited. |
+
+## `The arguments are passed as one object`
+
+`TypeError: The arguments are passed as one object, create({ agent,
+className, instance, args }): got the string "Thermostat"`
+
+The client's functions take their arguments as one object, not one by one;
+the message shows the call. Two functions name an instance first, by a
+string: `getInstance(instance, { agent, className })` and
+`delete(instance, { agent, className })`. And `args` is an array, also for
+a single argument: `args: ['kitchen']`.
+
+## `the option "<name>" is not known and has no effect`
+
+A warning of an agent or a client, logged once: an option was given that
+nobody reads, so the default took its place. The message names the option
+that was probably meant - `brokerUrl` for `broker` - and all that exist. An
+agent or client without a `broker` connects to the public test broker.
 
 ## `Could not find function: <name>`
 
@@ -93,6 +121,10 @@ Two subscriptions: one callback subscribed to two functions, or to the same
 function with two different arguments - for example a topic `#` and a topic
 `line/+/state` that both match. `client.getSubscriptions({ callback })`
 lists them.
+
+Every event twice, from a client's first reconnect on: a client before
+3.20.0 at a broker that delivers a message once for every matching
+subscription (VerneMQ does). Update the client.
 
 ## An agent keeps restarting its connection
 
