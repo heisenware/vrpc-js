@@ -369,7 +369,9 @@ A client needs `__classInfo__` only when it reads `meta`; otherwise
   side of AG-1). It MUST NOT subscribe below its connection id with `#`,
   nor any filter of five levels: its MQTT client id is its own choice and
   may be an agent's name, and such a filter reaches that agent's requests
-  (SEC-4).
+  (SEC-4). Nor a subscription's own topic besides `<connectionId>/+`: a
+  broker may deliver a message once for every filter of a connection that
+  matches it, and every event would arrive twice.
 - **CL-3.** A client SHOULD subscribe the agent info and the class info of
   the agents it uses, retained messages included, to learn which agents
   serve, what they offer, and which protocol version they speak.

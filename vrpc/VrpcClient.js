@@ -413,14 +413,10 @@ class VrpcClient extends EventEmitter {
         for (const agent of Array.from(this._pendingWithdrawals.keys())) {
           this._flushWithdrawals(agent)
         }
-
-        // Re-subscribe to all cached event topics
-        this._log.debug('Restoring event subscriptions after reconnect...')
-        const promises = []
-        for (const topic of Object.keys(this._cachedSubscriptions)) {
-          promises.push(this._mqttSubscribe(topic))
-        }
-        await Promise.allSettled(promises)
+        // the events of every subscription arrive through the inbox, one
+        // level below the connection id. Never a subscription of their
+        // own: a broker may deliver a message once for every filter that
+        // matches (VerneMQ does), and each event came twice
       } catch (err) {
         this._log.error(
           `Encountered issue while setting up subscriptions after connect: ${err.message}`

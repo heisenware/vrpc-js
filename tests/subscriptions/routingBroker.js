@@ -27,6 +27,10 @@ class RoutingBroker {
     // Number. A connection's packets are handled in order, so the packets
     // after it wait; a message published meanwhile finds no subscriber
     this.subscribeDelay = null
+    // delivers a message once for every subscription of a connection that
+    // matches, not once per connection: MQTT 3.1.1 allows both, VerneMQ
+    // does the former
+    this.deliverPerSubscription = false
   }
 
   /** The topic filters a client id is subscribed to now. */
@@ -113,7 +117,7 @@ class RoutingBroker {
       for (const filter of connection.subscriptions) {
         if (RoutingBroker.matches(filter, topic)) {
           connection.send({ cmd: 'publish', topic, payload, qos: 0, retain: false })
-          break
+          if (!this.deliverPerSubscription) break
         }
       }
     }

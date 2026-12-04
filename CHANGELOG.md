@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Fixed
 
 - **An agent or a client that connects anew subscribes afresh, and hears what the broker answers**: after a reconnect mqtt.js subscribed again by itself, in one packet whose answer nobody heard. So an agent announced itself, and a client counted its inbox as standing, without waiting for the broker's answer, and a subscription the broker refused at that moment stayed refused: not reported, never tried again, the peer deaf on that topic until its next connection - a client whose inbox was refused got no answer to any call. An authorization service that is away while a broker restarts refuses just so. Now agents and clients subscribe everything themselves on every connection (`resubscribe: false`), an agent its instances in one packet; an agent announces itself and a client sends its requests once the broker has answered, and both report a refusal as `SUBSCRIBE_FAILED` and try it again (protocol, AG-1, CL-2 and TR-7). The Node and the browser agent alike.
+- **An event arrives once after a client's reconnect**: a client that connected anew subscribed the topic of every subscription it held, besides the inbox `<connectionId>/+` that matches them all. A broker may deliver a message once for every filter of a connection that matches it, and VerneMQ does: from its first reconnect on, such a client got every event twice, and its callback ran twice. The single topics are no longer subscribed (protocol, CL-2).
 
 ## [3.19.0] - Dec 3 2026
 
