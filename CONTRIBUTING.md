@@ -49,8 +49,16 @@ npm run test:reconnect       # reconnect pacing against a fake broker
 npm run test:agent           # Docker: agent against Mosquitto
 npm run test:client          # Docker: client against agents and Mosquitto
 npm run test:legacy-runtime  # Docker: the agent on Node.js 16, which native agents still ship on
-npm test                     # everything
+npm test                     # everything, side by side: about two minutes
+npm run test:serial          # everything, one suite after another
 ```
+
+`npm test` runs the suites that share nothing at once, in lanes
+(`scripts/test.js`), and tells each lane when it is through: its steps,
+what they took and counted, and the whole output of a step that failed.
+`npm test -- reconnect broker` runs the lanes named, `npm test -- --verbose`
+prints every step's output. A suite that fails only there is worth a run
+of `npm run test:serial`: it then depends on having the machine alone.
 
 `test:persistor`, `test:lifecycle` and `test:production` use the public
 broker unless `VRPC_TEST_BROKER` names another. A local one is faster and
