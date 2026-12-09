@@ -181,6 +181,25 @@ class VrpcAgent extends EventEmitter {
         `Greeting of a subscriber to ${context}::${rest.function} failed: ${error && error.message}`
       )
     VrpcAdapter.on('greetFailed', this._handleGreetFailed)
+    // what the adapter gains and loses while this agent serves is announced
+    // as it happens, whichever door it came through: a request, this
+    // program's own create and delete, a registration
+    this._handleInstanceNew = info => this._guarded(() => this._instanceNew(info))
+    this._handleInstanceGone = info => this._guarded(() => this._instanceGone(info))
+    this._handleRegister = info => this._guarded(() => this._classRegistered(info))
+    VrpcAdapter.on('instanceNew', this._handleInstanceNew)
+    VrpcAdapter.on('instanceGone', this._handleInstanceGone)
+    VrpcAdapter.on('register', this._handleRegister)
+    // class name -> the static functions whose request topics this
+    // connection subscribed
+    this._statics = new Map()
+    // the classes whose class info is due (see _announceClass), those
+    // among them whose new request topics the broker has yet to answer,
+    // and how many batches hold the announcements back
+    this._due = new Set()
+    this._awaited = new Map()
+    this._held = 0
+    this._flushQueued = false
     // connection id -> Set(isolated instance ids it owns)
     this._isolatedInstances = new Map()
     // connection ids whose presence is watched (see _watch)
@@ -289,6 +308,9 @@ class VrpcAgent extends EventEmitter {
     VrpcAdapter.off('disposeFailed', this._handleDisposeFailed)
     VrpcAdapter.off('releaseFailed', this._handleReleaseFailed)
     VrpcAdapter.off('greetFailed', this._handleGreetFailed)
+    VrpcAdapter.off('instanceNew', this._handleInstanceNew)
+    VrpcAdapter.off('instanceGone', this._handleInstanceGone)
+    VrpcAdapter.off('register', this._handleRegister)
     this._subscribeRetrier.cancel()
     this._presence.stop()
     // an agent that ends executes nothing more: mqtt.js still delivers what
@@ -348,18 +370,63 @@ class VrpcAgent extends EventEmitter {
    * @returns {Object} The real instance (not a proxy!)
    */
   create ({ className, instance = nanoid(8), args = [], isIsolated = false }) {
-    const existed = VrpcAdapter._instances.has(instance)
-    const obj = VrpcAdapter.create({ className, instance, args, isIsolated })
-    // An agent that is not served yet only collects: once the connection
-    // stands, the connect handler subscribes every adapter instance and
-    // publishes every class info, so a caller may build its full state
-    // before going online and "online" then means "complete"
-    if (this._client && !existed) {
-      this._subscribeToMethodsOfNewInstance(className, instance)
-      this._publishClassInfoMessage(className)
-      this._publishClassInfoConciseMessage(className)
+    // A serving agent announces the instance as it announces every instance
+    // the adapter gains (_instanceNew). One that is not served yet only
+    // collects: once the connection stands, the connect handler subscribes
+    // every adapter instance and publishes every class info, so a caller
+    // may build its full state before going online and "online" then means
+    // "complete"
+    return VrpcAdapter.create({ className, instance, args, isIsolated })
+  }
+
+  /**
+   * Holds the class infos back while `fn` runs, and publishes each class's
+   * once when it is through: when `fn` has returned or, if it returns a
+   * promise, when that has settled.
+   *
+   * A serving agent announces every instance this program makes or deletes
+   * (`create`, `VrpcAdapter.create`, `VrpcAdapter.delete`,
+   * `VrpcAdapter.registerInstance`), and a class info lists all instances
+   * of its class. What happens in one go is announced once per class
+   * anyway; a batch does the same for work that waits in between - a
+   * restore that reads a record per instance, say.
+   *
+   * @param {Function} fn What makes and deletes the instances
+   * @returns {*} What `fn` returns
+   * @example
+   * await agent.batch(async () => {
+   *   for (const { instance, args } of await records.read()) {
+   *     agent.create({ className: 'Sensor', instance, args })
+   *   }
+   * })
+   */
+  batch (fn) {
+    this._held += 1
+    const release = () => {
+      this._held -= 1
+      this._flushClassInfos()
     }
-    return obj
+    let result
+    try {
+      result = fn()
+    } catch (err) {
+      release()
+      throw err
+    }
+    if (!result || typeof result.then !== 'function') {
+      release()
+      return result
+    }
+    return result.then(
+      value => {
+        release()
+        return value
+      },
+      err => {
+        release()
+        throw err
+      }
+    )
   }
 
   static _createHash (str, length = 20) {
@@ -666,6 +733,10 @@ class VrpcAgent extends EventEmitter {
     // everything is subscribed afresh: pending retries are moot
     this._subscribeRetrier.cancel()
     const generation = ++this._connectGeneration
+    // this connection subscribes and announces everything afresh
+    this._statics.clear()
+    this._due.clear()
+    this._awaited.clear()
     const batches = []
     try {
       const statics = this._generateTopics()
@@ -708,6 +779,8 @@ class VrpcAgent extends EventEmitter {
         this._publishClassInfoMessage(className)
         this._publishClassInfoConciseMessage(className)
       }
+      // what changed while the connection was prepared is in it
+      this._due.clear()
       this._serving = true
       // a will that went out while this agent was away never arrives:
       // whoever it watches shows that it is still there - but only who can:
@@ -789,8 +862,9 @@ class VrpcAgent extends EventEmitter {
     }
     classes.forEach(className => {
       const staticFunctions = this._getStaticFunctions(className)
+      this._statics.set(className, [...staticFunctions])
       staticFunctions.forEach(func => {
-        topics.push(`${this._baseTopic}/${className}/__static__/${func}`)
+        topics.push(this._staticTopic(className, func))
       })
     })
     // the subscription protocol (version 4) answers on the static topic of
@@ -877,11 +951,9 @@ class VrpcAgent extends EventEmitter {
         return
       }
 
-      // what a lifecycle call works on, as it was before the call
-      const named = Array.isArray(json.a) ? json.a[0] : undefined
-      const before = VrpcAdapter._instances.get(named)
-
-      // Mutates json and adds return value
+      // Mutates json and adds return value. An instance the call makes or
+      // deletes is subscribed, unsubscribed and listed as the adapter tells
+      // of it (_instanceNew, _instanceGone)
       const mustTrack = VrpcAdapter._call(json)
       if (mustTrack) this._watch(json.s)
 
@@ -896,23 +968,17 @@ class VrpcAgent extends EventEmitter {
       } else {
         switch (method) {
           case '__createIsolated__':
-            if (!before) this._subscribeToMethodsOfNewInstance(className, json.r)
+            // its owner's going takes it along
             this._registerIsolatedInstance(json.r, json.s)
             break
           case '__createShared__':
-            if (!before) {
-              this._subscribeToMethodsOfNewInstance(className, json.r)
-              this._publishClassInfoMessage(className)
-              this._publishClassInfoConciseMessage(className)
-            }
             // its creator's going is told (clientGone)
             this._watch(json.s)
             break
-          case '__delete__':
-            if (before) this._forgetInstance(named, before)
-            break
         }
       }
+      // the class info goes out before the answer, as it always did
+      this._flushClassInfos()
       // whoever sends a request is there, and one that answers probes says
       // so in every request, naming its clientId (section 8.3)
       if (this._watched.has(json.s)) this._presence.heard(json.s, { clientId: json.p })
@@ -1017,10 +1083,10 @@ class VrpcAgent extends EventEmitter {
           a: [instanceId],
           s: VrpcAdapter.LOCAL_SENDER
         }
+        // gone like a remote delete: no request topic outlives it
+        // (_instanceGone)
         VrpcAdapter._call(json)
         if (json.r) {
-          // gone like a remote delete: no request topic outlives it
-          this._unsubscribeMethodsOfDeletedInstance(known.className, instanceId)
           this._log.debug(`Auto-deleted isolated instance: ${instanceId}`)
         }
       })
@@ -1043,22 +1109,121 @@ class VrpcAgent extends EventEmitter {
   }
 
   /**
-   * A deleted instance leaves the agent: no request topic outlives it, an
-   * isolated one leaves its owner's bookkeeping, a shared one leaves its
-   * class info.
+   * A deleted instance leaves the agent: an isolated one leaves its owner's
+   * bookkeeping, no request topic outlives it, a shared one leaves its
+   * class info. Without a connection there is nothing to unsubscribe or to
+   * publish: the next one subscribes and announces what is left.
    */
   _forgetInstance (instanceId, { className, isIsolated, owner }) {
-    this._unsubscribeMethodsOfDeletedInstance(className, instanceId)
     if (isIsolated) {
       const entry = this._isolatedInstances.get(owner)
       if (entry) {
         entry.delete(instanceId)
         if (entry.size === 0) this._isolatedInstances.delete(owner)
       }
-    } else {
+    }
+    if (!this._connected()) return
+    this._unsubscribeMethodsOfDeletedInstance(className, instanceId)
+    if (!isIsolated) this._announceClass(className)
+  }
+
+  // whether there is a connection to subscribe and publish on
+  _connected () {
+    return !!this._client && this._client.connected
+  }
+
+  // what the adapter tells never fails the one who made it happen
+  _guarded (fn) {
+    try {
+      fn()
+    } catch (err) {
+      this._log.error(err, `Problem while announcing a change: ${err.message}`)
+    }
+  }
+
+  /**
+   * The adapter gained an instance (INST-5): its request topic is
+   * subscribed, and a shared one is listed. Without a connection nothing
+   * is done: the next one subscribes and announces all there is.
+   */
+  _instanceNew ({ instance, className, isIsolated }) {
+    if (!this._connected()) return
+    this._subscribeToMethodsOfNewInstance(className, instance)
+    if (!isIsolated) this._announceClass(className)
+  }
+
+  // the adapter lost an instance (INST-6)
+  _instanceGone ({ instance, className, isIsolated, owner }) {
+    this._forgetInstance(instance, { className, isIsolated, owner })
+  }
+
+  /**
+   * A class was registered while this agent has a connection, for the
+   * first time or again: the request topics of the static functions it
+   * publishes now are subscribed, those of functions it no longer
+   * publishes unsubscribed, and its class info follows - serve first,
+   * announce second, as on connect (AG-1).
+   */
+  _classRegistered ({ className }) {
+    if (!this._connected()) return
+    const wanted = this._getStaticFunctions(className)
+    const had = this._statics.get(className) || []
+    this._statics.set(className, [...wanted])
+    const gone = had.filter(func => !wanted.includes(func))
+    const added = wanted.filter(func => !had.includes(func))
+    if (gone.length > 0) {
+      this._mqttUnsubscribe(gone.map(func => this._staticTopic(className, func)))
+    }
+    if (added.length === 0) {
+      this._announceClass(className)
+      return
+    }
+    const generation = this._connectGeneration
+    this._awaited.set(className, (this._awaited.get(className) || 0) + 1)
+    this._mqttSubscribe(
+      added.map(func => this._staticTopic(className, func)),
+      undefined,
+      () => {
+        // another connection subscribed and announced all of it afresh
+        if (generation !== this._connectGeneration) return
+        const left = (this._awaited.get(className) || 1) - 1
+        if (left > 0) this._awaited.set(className, left)
+        else this._awaited.delete(className)
+        this._announceClass(className)
+      }
+    )
+  }
+
+  /**
+   * A class's class info is due: it is published once for all that
+   * changes it in one go - at the end of the current run, or when the
+   * batches that hold it back are through (see batch).
+   */
+  _announceClass (className) {
+    this._due.add(className)
+    if (this._flushQueued) return
+    this._flushQueued = true
+    queueMicrotask(() => {
+      this._flushQueued = false
+      this._guarded(() => this._flushClassInfos())
+    })
+  }
+
+  _flushClassInfos () {
+    // an agent that prepares its connection announces all of it at once
+    if (this._held > 0 || !this._serving || !this._connected()) return
+    for (const className of Array.from(this._due)) {
+      // its new request topics come first (AG-1)
+      if (this._awaited.has(className)) continue
+      this._due.delete(className)
+      if (!this._getClasses().includes(className)) continue
       this._publishClassInfoMessage(className)
       this._publishClassInfoConciseMessage(className)
     }
+  }
+
+  _staticTopic (className, func) {
+    return `${this._baseTopic}/${className}/__static__/${func}`
   }
 
   /**

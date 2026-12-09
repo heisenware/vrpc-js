@@ -356,7 +356,12 @@ Provides the names of all currently running instances.
 
 ### VrpcAdapter.on(eventName, listener)
 Listens to an event of the adapter: `create`, `beforeDelete`,
-`delete`, `disposeFailed`, `releaseFailed` or `greetFailed`
+`delete`, `disposeFailed`, `releaseFailed` or `greetFailed` - and what
+an agent announces by: `register` (`{ className }`: a class was
+registered, or registered again), `instanceNew` and `instanceGone`
+(`{ instance, className, isIsolated, owner }`: an instance is there or
+gone, by whichever door - a request, `create`, `registerInstance`,
+`delete`)
 
 **Kind**: static method of [<code>VrpcAdapter</code>](#VrpcAdapter)  
 **Params**

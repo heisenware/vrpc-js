@@ -77,7 +77,10 @@ agent.create({ className: 'Press', instance: 'press-a', args: [options] })
 
 Such an instance has no owner and behaves as a shared one. An existing
 object can be offered as well, with `VrpcAdapter.registerInstance(object, {
-className, instance })`.
+className, instance })`, and the program deletes an instance with
+`VrpcAdapter.delete(name)`. Clients learn of all of it as of a client's own
+create and delete, whenever it happens
+([While the agent serves](../guides/expose-classes.md#while-the-agent-serves)).
 
 ## Deleting
 

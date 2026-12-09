@@ -519,6 +519,13 @@ export class VrpcAgent {
   end (options?: { unregister?: boolean }): Promise<void>
   /** Creates an instance here and announces it; answers the instance itself */
   create<T = any> (options: { className: string, instance?: string, args?: any[], isIsolated?: boolean }): T
+  /**
+   * Holds the class infos back while `fn` runs - until its promise settled,
+   * when it returns one - and publishes each class's once afterwards: for a
+   * program that makes or deletes many instances and waits in between.
+   * Answers what `fn` returns.
+   */
+  batch<T> (fn: () => T): T
 }
 export interface VrpcAgent extends Emitter<VrpcAgentEvents> {}
 
@@ -568,6 +575,12 @@ export interface VrpcAdapterEvents {
   disposeFailed: (info: { className: string, instance: string, error: Error }) => void
   releaseFailed: (info: { context: string, function: string, args: any[], error: Error }) => void
   greetFailed: (info: { context: string, function: string, args: any[], error: Error }) => void
+  /** A class was registered, or registered again */
+  register: (info: { className: string }) => void
+  /** An instance is there, by whichever door: a request, `create`, `registerInstance` */
+  instanceNew: (info: { className: string, instance: string, isIsolated: boolean, owner?: string }) => void
+  /** An instance is gone, by whichever door: a request, `delete`, its owner's going */
+  instanceGone: (info: { className: string, instance: string, isIsolated: boolean, owner?: string }) => void
 }
 
 /**

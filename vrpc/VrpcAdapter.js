@@ -252,6 +252,7 @@ class VrpcAdapter {
         schema: null,
         listed: list !== null
       })
+      VrpcAdapter._registered(className, null)
     } else if (list) {
       // the class publishes what its registration said: a list that says
       // otherwise would be read by nobody
@@ -265,11 +266,17 @@ class VrpcAdapter {
         )
       }
     }
+    // a name that was another class's leaves that class
+    const replaced = VrpcAdapter._instances.get(instance)
+    const moved = !!replaced && replaced.className !== className
+    if (moved) VrpcAdapter._instanceGone(instance, replaced)
     VrpcAdapter._instances.set(instance, {
       className,
       instance: obj,
-      isIsolated: false
+      isIsolated: false,
+      told: !!replaced && !moved && replaced.told === true
     })
+    VrpcAdapter._instanceNew(instance)
   }
 
   /*****************************************************
@@ -405,7 +412,12 @@ class VrpcAdapter {
 
   /**
    * Listens to an event of the adapter: `create`, `beforeDelete`,
-   * `delete`, `disposeFailed`, `releaseFailed` or `greetFailed`
+   * `delete`, `disposeFailed`, `releaseFailed` or `greetFailed` - and what
+   * an agent announces by: `register` (`{ className }`: a class was
+   * registered, or registered again), `instanceNew` and `instanceGone`
+   * (`{ instance, className, isIsolated, owner }`: an instance is there or
+   * gone, by whichever door - a request, `create`, `registerInstance`,
+   * `delete`)
    *
    * @param {String} eventName The event
    * @param {Function} listener Called with the event's payload
@@ -443,6 +455,8 @@ class VrpcAdapter {
   ) {
     const what = `class ${JSON.stringify(Klass.name)}`
     const list = FunctionList.of({ include, exclude }, what)
+    const previous = VrpcAdapter._functionRegistry.get(Klass.name) || null
+    VrpcAdapter._assertSameCode(Klass, previous, what)
     // Get all static static functions
     const docs =
       jsdoc && absJsdocPath
@@ -479,6 +493,88 @@ class VrpcAdapter {
       schema,
       meta,
       listed: list !== null
+    })
+    VrpcAdapter._registered(Klass.name, previous)
+  }
+
+  /**
+   * A class that has instances is registered again as the code it is, with
+   * other options at most: its instances are objects of the class that was
+   * registered, and other code under their name would judge them by
+   * functions they do not have. Who changes a class's code deletes its
+   * instances first, or restarts the agent. A name that only instances
+   * were registered under (`registerInstance`) has no code to compare.
+   */
+  static _assertSameCode (Klass, previous, what) {
+    if (!previous || typeof previous.Klass !== 'function') return
+    if (previous.Klass === Klass) return
+    const instances = []
+    for (const [id, { className }] of VrpcAdapter._instances) {
+      if (className === Klass.name) instances.push(id)
+    }
+    if (instances.length === 0) return
+    throw new Error(
+      `Cannot register ${what} again with other code while it has instances (${instances
+        .slice(0, 5)
+        .join(', ')}${instances.length > 5 ? ', ...' : ''}): delete them first`
+    )
+  }
+
+  /**
+   * A class was registered, or registered again: whoever serves this
+   * adapter is told (`register`), so that a serving agent offers what the
+   * class publishes now. A registration of a function the class published
+   * before and no longer does is ended, and its subscribers are told
+   * (EV-18): what a class leaves out is not there, for a subscription made
+   * earlier either.
+   */
+  static _registered (className, previous) {
+    if (previous) {
+      const entry = VrpcAdapter._functionRegistry.get(className)
+      const end = { reason: 'no longer offered', by: 'agent' }
+      VrpcAdapter._registrations.endFunctions(
+        VrpcAdapter._contextKey(className, true),
+        func => !entry.staticFunctions.includes(func),
+        end
+      )
+      for (const [id, instance] of VrpcAdapter._instances) {
+        if (instance.className !== className) continue
+        VrpcAdapter._registrations.endFunctions(
+          VrpcAdapter._contextKey(id, false),
+          func => !entry.memberFunctions.includes(func),
+          end
+        )
+      }
+    }
+    VrpcAdapter._emitter.emit('register', { className })
+  }
+
+  /**
+   * An instance is there, by whichever door it came: whoever serves this
+   * adapter is told once (`instanceNew`), so that a serving agent
+   * subscribes its requests and lists it.
+   */
+  static _instanceNew (instanceId) {
+    const entry = VrpcAdapter._instances.get(instanceId)
+    if (!entry || entry.told) return
+    entry.told = true
+    VrpcAdapter._emitter.emit('instanceNew', {
+      instance: instanceId,
+      className: entry.className,
+      isIsolated: entry.isIsolated,
+      owner: entry.owner
+    })
+  }
+
+  // an instance that was told of is gone, by whichever door it went
+  static _instanceGone (instanceId, entry) {
+    if (!entry.told) return
+    entry.told = false
+    VrpcAdapter._emitter.emit('instanceGone', {
+      instance: instanceId,
+      className: entry.className,
+      isIsolated: entry.isIsolated,
+      owner: entry.owner
     })
   }
 
@@ -950,6 +1046,8 @@ class VrpcAdapter {
         isIsolated: true,
         instance: instanceId
       })
+      // a listener of 'create' may refuse the instance: told is what stays
+      VrpcAdapter._instanceNew(instanceId)
       json.r = instanceId
     } catch (err) {
       json.e = VrpcAdapter._error(err)
@@ -987,6 +1085,8 @@ class VrpcAdapter {
         isIsolated: false,
         instance: instanceId
       })
+      // a listener of 'create' may refuse the instance: told is what stays
+      VrpcAdapter._instanceNew(instanceId)
     } catch (err) {
       json.e = VrpcAdapter._error(err)
     }
@@ -1339,7 +1439,8 @@ class VrpcAdapter {
    *    takes back what it attached through Node's own `on`;
    * 3. the object releases what it runs through the ECMAScript dispose
    *    protocol, `[Symbol.asyncDispose]` or else `[Symbol.dispose]`.
-   * Its subscribers learn the loss from the class info (instance gone).
+   * Its subscribers learn the loss from the class info (instance gone),
+   * which a serving agent publishes for every door alike (`instanceGone`).
    *
    * @returns {Object} `{ ended, disposed }`: whether the name was known, and
    * a promise when an asynchronous dispose is under way (it never rejects)
@@ -1348,6 +1449,7 @@ class VrpcAdapter {
     const entry = VrpcAdapter._instances.get(instanceId)
     if (!entry) return { ended: false, disposed: null }
     VrpcAdapter._instances.delete(instanceId)
+    VrpcAdapter._instanceGone(instanceId, entry)
     const { instance } = entry
     VrpcAdapter._registrations.forgetContext(instanceId, {
       release: !(

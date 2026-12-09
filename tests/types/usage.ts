@@ -82,6 +82,12 @@ VrpcAdapter.registerInstance(new Thermostat('hall'), { className: 'Probe', insta
 VrpcAdapter.register(Thermostat, { include: 'setTarget' })
 // @ts-expect-error an option nobody reads
 VrpcAdapter.register(Thermostat, { jsdoc: './Thermostat.ts' })
+VrpcAdapter.on('register', ({ className }) => { className.toUpperCase() })
+VrpcAdapter.on('instanceNew', ({ className, instance, isIsolated, owner }) => {
+  const told: [string, string, boolean, string | undefined] = [className, instance, isIsolated, owner]
+  told.length
+})
+VrpcAdapter.on('instanceGone', ({ instance }) => { instance.toUpperCase() })
 VrpcAdapter.on('disposeFailed', ({ className, instance, error }) => {
   const text: string = `${className}/${instance}: ${error.message}`
   return text

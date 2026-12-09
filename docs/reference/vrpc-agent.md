@@ -18,6 +18,7 @@ Agent capable of making existing code available to remote control by clients.
         * [.serve()](#VrpcAgent+serve) ⇒ <code>Promise</code>
         * [.end([obj], [unregister])](#VrpcAgent+end) ⇒ <code>Promise</code>
         * [.create(options)](#VrpcAgent+create) ⇒ <code>Object</code>
+        * [.batch(fn)](#VrpcAgent+batch) ⇒ <code>\*</code>
         * ["connect"](#VrpcAgent+event_connect)
         * ["reconnect"](#VrpcAgent+event_reconnect)
         * ["close"](#VrpcAgent+event_close)
@@ -121,6 +122,37 @@ provided an id will be generated
     - [.isIsolated] <code>Boolean</code> <code> = false</code> - If true the created instance will
 be visible only to the client who created it
 
+
+* * *
+
+<a id="VrpcAgent+batch"></a>
+
+### vrpcAgent.batch(fn) ⇒ <code>\*</code>
+Holds the class infos back while `fn` runs, and publishes each class's
+once when it is through: when `fn` has returned or, if it returns a
+promise, when that has settled.
+
+A serving agent announces every instance this program makes or deletes
+(`create`, `VrpcAdapter.create`, `VrpcAdapter.delete`,
+`VrpcAdapter.registerInstance`), and a class info lists all instances
+of its class. What happens in one go is announced once per class
+anyway; a batch does the same for work that waits in between - a
+restore that reads a record per instance, say.
+
+**Kind**: instance method of [<code>VrpcAgent</code>](#VrpcAgent)  
+**Returns**: <code>\*</code> - What `fn` returns  
+**Params**
+
+- fn <code>function</code> - What makes and deletes the instances
+
+**Example**  
+```js
+await agent.batch(async () => {
+  for (const { instance, args } of await records.read()) {
+    agent.create({ className: 'Sensor', instance, args })
+  }
+})
+```
 
 * * *
 

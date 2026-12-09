@@ -337,7 +337,9 @@ Until a refused request topic is granted (TR-7), requests to it are lost.
 - **AG-7.** An agent MUST publish, retained, the class info of every class
   it offers on both `__classInfo__` (with `meta`) and `__classInfoConcise__`
   (without): once it serves (AG-1), after it created a new shared instance,
-  and after it deleted a shared instance.
+  after it deleted a shared instance, and after what the class offers
+  changed (AG-13). One class info MAY stand for several such changes: it
+  says what is, not what happened.
 - **AG-8.** `instances` MUST list every shared instance of the class and no
   isolated one.
 - **AG-9.** `memberFunctions` and `staticFunctions` MUST list exactly what
@@ -350,8 +352,23 @@ Until a refused request topic is granted (TR-7), requests to it are lost.
   routed live comes from a running agent. Two agents serving under one name
   clear each other's classes.
 
+- **AG-13.** An agent MAY offer, while it serves, a class it did not offer
+  when it connected, and MAY change the functions a class offers. It MUST
+  subscribe the request topics this adds (AG-2) and wait for the broker's
+  answer before it publishes the class info (as in AG-1), SHOULD
+  unsubscribe those of functions it no longer offers, and MUST end the
+  registrations of such functions (EV-18). A class's instances are objects
+  of the code that made them: an agent MUST NOT judge them by the functions
+  of other code offered under their class's name.
+
 A client needs `__classInfo__` only when it reads `meta`; otherwise
 `__classInfoConcise__` carries the same at a fraction of the size.
+
+*In vrpc-js:* a class or an instance registered after `serve()` is offered
+at once; a class that has instances is registered again as the same code
+only, with other options at most (section 16.5) - other code is refused
+until its instances are deleted. There is no taking a class back while the
+agent serves: its class info is cleared by AG-5 or AG-12.
 
 ## 8. Clients: connection and presence
 
@@ -605,7 +622,9 @@ connection closes.
   its class info (AG-7).
 
 An instance an agent creates on its own, without a request, has no owner and
-behaves as a shared one.
+behaves as a shared one. INST-5 holds for it as for one a request made, and
+INST-6 for an instance the agent deletes on its own: its request topic and
+its class info follow.
 
 ### 10.2 Deleting
 
@@ -899,7 +918,9 @@ end that reached one instance can withdraw it there alone.
     `"source"`; `failed` is true when the source failed, `reason` then
     being its error message;
   - a request `__end__` ends it (section 12.9). `reason` is `"ended"`, `by`
-    is what the request said.
+    is what the request said;
+  - the agent no longer offers its function (AG-13). `reason` is
+    `"no longer offered"`, `by` is `"agent"`.
 
 No ended notice is sent for a withdrawal (the subscriber asked for it), for
 a failed first call (its answer carries the error), or for a loss: an agent

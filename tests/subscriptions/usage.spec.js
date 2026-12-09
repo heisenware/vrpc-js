@@ -255,12 +255,17 @@ describe('what a caller gets wrong is said', function () {
       await creator.end()
       await elsewhere.end()
       await until(() => client._agents.a3.status === 'offline')
+      // the adapter is one for the whole process, and every agent of the
+      // process serves its instances: a1 lists k3 as well, until the
+      // process deletes it. What a3 left retained lists it still
+      await until(() => client.getAvailableInstances({ agent: 'a1', className: 'Kiln' }).includes('k3'))
+      VrpcAdapter.delete('k3')
+      await until(() => !client.getAvailableInstances({ agent: 'a1', className: 'Kiln' }).includes('k3'))
       const err = await failure(() => client.getInstance('k3'))
       assert.strictEqual(
         err.message,
         'Could not find instance: k3 (> 300 ms): agent "a3" lists it and is offline'
       )
-      VrpcAdapter.delete('k3')
     })
 
     it('says no more than before when it cannot tell', async () => {

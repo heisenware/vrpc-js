@@ -308,6 +308,41 @@ after `serve()`:
 agent.create({ className: 'Press', instance: 'press-a', args: [{ port: '/dev/ttyUSB0' }] })
 ```
 
+### While the agent serves
+
+Before `serve()` an agent only collects; the connection announces the whole.
+After it, what the program does is announced as it happens:
+
+- **A class or an instance registered later** (`VrpcAdapter.register`,
+  `registerInstance`) is offered at once: its request topics subscribed,
+  its class info published. Clients that are connected see it; the agent
+  does not connect anew.
+- **An instance the program makes or deletes** - `agent.create()`,
+  `VrpcAdapter.create()`, `VrpcAdapter.delete()` - comes and goes for
+  clients like one a client made: `instanceNew`, `instanceGone`, and a
+  subscription on an instance that went is `lost`.
+- **A class registered again** publishes what its options say now
+  ([a part of it](#offer-a-part-of-a-class), other meta data): the
+  instances it has stay, and a subscription on a function that left is
+  ended, its subscriber told. That holds for the same class only. Other
+  code under the name of a class that has instances is refused, because
+  those instances are objects of the code that made them: delete them
+  first, or restart the agent. Code that changes while a system runs is
+  best served by an agent of its own, which can restart alone.
+
+A class info lists all instances of its class, so a program that makes
+many announces a lot. What happens in one go is announced once per class
+anyway. `agent.batch()` does the same for work that waits in between:
+
+```javascript
+await agent.batch(async () => {
+  for (const { instance, args } of await records.read()) {
+    agent.create({ className: 'Press', instance, args })
+  }
+})
+// one class info of Press, listing all of them
+```
+
 ## From the command line
 
 `VrpcAgent.fromCommandline()` builds an agent from command-line flags, with

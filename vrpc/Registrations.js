@@ -473,6 +473,19 @@ class Registrations {
   }
 
   /**
+   * Ends every registration of a context whose function `gone` takes: the
+   * agent no longer offers it. Each is released, and its (protocol 4)
+   * subscriptions are told the end.
+   */
+  endFunctions (contextKey, gone, end) {
+    const regs = this._contexts.get(contextKey)
+    if (!regs) return
+    for (const reg of Array.from(regs.values())) {
+      if (gone(reg.func)) this._ended(reg, end)
+    }
+  }
+
+  /**
    * The context (an instance) ended: its registrations are forgotten and
    * their listeners fall silent. Its own dispose releases what they run;
    * an instance without one gets the releases the book knows (legacy).
