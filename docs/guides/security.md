@@ -87,6 +87,15 @@ who may publish to its topic.
 
 - Keep functions that must stay internal private (`_name`), or out of the
   registered class.
+- Where an agent runs a class it need not offer in full, register it with
+  the list of functions it publishes
+  ([Offering classes](expose-classes.md#offer-a-part-of-a-class)). An
+  `include` list without `@create` and `@delete` leaves making and deleting
+  instances to the agent's own program, and `exclude: ['@createShared']`
+  serves isolated instances only. The list holds for `callAll` as
+  well, which a broker that authorizes by topic cannot see to:
+  `__callAll__` and `__callMatching__` name the function they call in the
+  payload.
 - Use isolated instances for state that belongs to one connection; nobody
   else can reach them.
 - Validate arguments in your functions: VRPC passes JSON as it came.

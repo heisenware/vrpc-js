@@ -541,6 +541,24 @@ export interface RegisterOptions {
   jsdocPath?: string | string[]
   /** Meta data per function, merged over what the documentation gives */
   meta?: MetaData
+  /**
+   * The functions the class publishes, and no other: by name, for the
+   * static and the member function of a name alike. `@nosideeffects` stands
+   * for every function the class declares free of side effects, `@create`
+   * for making instances by request - `@createShared` and `@createIsolated`
+   * for the one kind alone - and `@delete` for deleting them: without these
+   * no request makes or deletes an instance. A call of all instances
+   * reaches the member functions the list publishes and needs no name. A
+   * name the class has no function for fails the registration.
+   */
+  include?: string[]
+  /**
+   * The functions the class keeps, read as `include` is: everything else is
+   * published, making and deleting instances by request as well unless the
+   * list names them (`exclude: ['@createShared']` serves isolated instances
+   * only). A registration takes one of the two.
+   */
+  exclude?: string[]
 }
 
 export interface VrpcAdapterEvents {
@@ -575,7 +593,7 @@ export class VrpcAdapter {
   /** Browser: registers a function under a name */
   static registerFunction (functionObject: Function, functionName: string, options?: { meta?: FunctionMeta | null }): void
   /** Registers an object that exists as an instance of a class */
-  static registerInstance (obj: object, options: { className: string, instance: string, onlyPublic?: boolean, jsdocPath?: string | string[], meta?: MetaData }): void
+  static registerInstance (obj: object, options: { className: string, instance: string, onlyPublic?: boolean, jsdocPath?: string | string[], meta?: MetaData, include?: string[], exclude?: string[] }): void
   /** Node.js: requires every `.js` file under a directory, for classes that register themselves */
   static addPluginPath (dirPath: string, maxLevel?: number): void
   /** Creates an instance; answers the instance itself (no proxy) */

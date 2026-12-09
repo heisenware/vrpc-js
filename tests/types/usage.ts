@@ -72,6 +72,14 @@ const noDispose: Registration = { greet: () => {} }
 VrpcAdapter.register(Thermostat)
 VrpcAdapter.register(Thermostat, { jsdocPath: './Thermostat.ts', onlyPublic: true })
 VrpcAdapter.register('./Thermostat')
+// the list of functions a class publishes, or the one it keeps
+VrpcAdapter.register(Thermostat, { include: ['@nosideeffects', 'setTarget', '@create'] })
+VrpcAdapter.register(Thermostat, { exclude: ['@delete', '@createShared'] })
+VrpcAdapter.register(Thermostat, { include: ['setTarget', '@createIsolated'] })
+VrpcAdapter.registerClass(Thermostat, { include: ['setTarget'] })
+VrpcAdapter.registerInstance(new Thermostat('hall'), { className: 'Probe', instance: 'probe1', include: ['setTarget'] })
+// @ts-expect-error a list is a list of names
+VrpcAdapter.register(Thermostat, { include: 'setTarget' })
 // @ts-expect-error an option nobody reads
 VrpcAdapter.register(Thermostat, { jsdoc: './Thermostat.ts' })
 VrpcAdapter.on('disposeFailed', ({ className, instance, error }) => {

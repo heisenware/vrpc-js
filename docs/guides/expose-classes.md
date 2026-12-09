@@ -96,6 +96,58 @@ A path may be relative as well, meant from the file that registers
 (`'./Press.ts'`). More on types, ES modules and bundlers in
 [VRPC in TypeScript](typescript.md).
 
+### Offer a part of a class
+
+What a class keeps inside is written in its source, and holds wherever the
+class runs. What one agent offers of it is said where the class is
+registered, with a list of function names:
+
+```javascript
+// this agent runs presses: it offers these functions and no other
+VrpcAdapter.register(Press, {
+  include: ['@nosideeffects', 'start', 'stop']
+})
+
+// that agent sets them up: it offers everything but these
+VrpcAdapter.register(Press, {
+  exclude: ['dismantle', '@delete']
+})
+```
+
+- A name stands for the static and the member function of that name alike.
+- `@nosideeffects` stands for every function the class declares free of
+  side effects ([below](#declare-what-changes-nothing)), an
+  EventEmitter's `on` and `off` among them: what only reads needs no
+  second list.
+- `@create` stands for making instances from a client (`client.create()`),
+  `@delete` for deleting them (`client.delete()`). An `include` list
+  without them leaves both to the agent's own program, with
+  `agent.create()` and `VrpcAdapter.delete()`; an `exclude` list takes
+  them away by naming them.
+- `@createShared` and `@createIsolated` stand for the one kind of create
+  alone: `exclude: ['@createShared']` serves isolated instances only, each
+  its client's own and gone with its connection.
+- `client.callAll()` has nothing to list: it reaches the member functions
+  a list publishes, and no other.
+- What a list leaves out is not published: it is not in the class info, its
+  documentation stays inside, and no request reaches it. A proxy does not
+  have the function, and `callAll` naming it fails with
+  `Could not find function`. The agent does not listen for a static
+  function, a create or a delete its list leaves out: a client's call of
+  one runs into its timeout, which says that the class does not offer it.
+- A name the class has no function for fails the registration, and so do
+  both lists at once: a misspelt name must neither publish nor hide.
+
+With `include` a function added to the class later stays inside until the
+list names it; with `exclude` it is published at once. `registerInstance`
+takes the same lists, and so does `registerClass` in the browser; an
+instance registered that way is never made or deleted by a client, so
+`@create` and `@delete` are not for it.
+
+A list takes the protocol's own function names as well, each for itself:
+`exclude: ['__callAll__', '__callMatching__']` offers a class without the
+calls of all instances.
+
 ## Document it
 
 Clients that read meta data (`requiresSchema: true`), such as builders and

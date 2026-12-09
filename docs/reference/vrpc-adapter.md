@@ -222,6 +222,25 @@ keeps private stays inside, the nearest class's documentation counts
 for code whose source cannot carry it: merged over what the
 documentation gives, function by function, e.g.
 `{ read: { nosideeffects: true } }`
+    - [.include] <code>Array.&lt;String&gt;</code> - the functions the class publishes,
+and no other: by name, for the static and the member function of a name
+alike. `@nosideeffects` stands for every function the class declares
+free of side effects, `@create` for making instances by request -
+`@createShared` and `@createIsolated` for the one kind alone - and
+`@delete` for deleting them: without these in the list no request
+makes or deletes an instance (this program still does, with `create`
+and `delete`). A call of all instances reaches the member functions the
+list publishes and needs no name. What the list leaves out is not in
+the class info, and a request for it is answered as for a function the
+class does not have. A name the class has no function for fails the
+registration
+    - [.exclude] <code>Array.&lt;String&gt;</code> - the functions the class keeps, read
+as `include` is: everything else is published, making and deleting
+instances by request as well unless the list names them
+(`exclude: ['@createShared']` serves isolated instances only). A
+registration takes one of the two lists. Both take the protocol's own
+names as well, each for itself (`__createShared__`,
+`__createIsolated__`, `__delete__`, `__callAll__`, `__callMatching__`)
 
 NOTE: This function currently only supports registration of classes (either
 when provided as object or when exported on the provided module path)
@@ -248,6 +267,11 @@ JSDoc is read - none tagged `@private` or `@access private`
 documentation and provides it as meta information (see `register`)
     - [.meta] <code>Object.&lt;String, Object&gt;</code> - meta data per function,
 merged over what the documentation gives (see `register`)
+    - [.include] <code>Array.&lt;String&gt;</code> - the functions the instance
+publishes, and no other (see `register`). No request makes or deletes a
+registered instance: `@create`, `@delete` and the like are not for it
+    - [.exclude] <code>Array.&lt;String&gt;</code> - the functions the instance keeps
+(see `register`)
 
 
 * * *

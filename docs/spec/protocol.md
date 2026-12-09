@@ -279,9 +279,9 @@ An agent publishes the answer to a request to the request's `s`.
   subscribed is lost.
 - **AG-2.** An agent's request topics are:
   - for every class, `<domain>/<agent>/<class>/__static__/<function>` for
-    every static function its class info lists, the reserved
-    `__createShared__`, `__createIsolated__`, `__delete__` and `__callAll__`
-    included;
+    every static function its class info lists, those of the reserved
+    `__createShared__`, `__createIsolated__`, `__delete__`, `__callAll__`
+    and `__callMatching__` included that it offers (section 16.5);
   - for every instance, `<domain>/<agent>/<class>/<instance>/+`;
   - `<domain>/<agent>/+/__static__/__unsubscribe__`,
     `<domain>/<agent>/+/__static__/__registrations__` and
@@ -330,7 +330,7 @@ Until a refused request topic is granted (TR-7), requests to it are lost.
 | `className` | string | the class |
 | `instances` | array of strings | the class's shared instances |
 | `memberFunctions` | array of strings | the functions every instance offers (CALL-1) |
-| `staticFunctions` | array of strings | the class's functions, the reserved lifecycle functions included |
+| `staticFunctions` | array of strings | the class's functions, and those of the reserved `__createShared__`, `__createIsolated__`, `__delete__`, `__callAll__` and `__callMatching__` the class offers: all of them, unless it is offered in part (section 16.5) |
 | `meta` | object | `__classInfo__` only: documentation per function (section 16.3); `{}` when there is none |
 | `v` | number | the agent's protocol version |
 
@@ -485,10 +485,14 @@ requests named.
 ### 9.1 What a request reaches
 
 - **CALL-1.** A request MUST reach only functions the class info lists:
-  member functions on an instance, static functions on a class, and the
-  reserved functions this document defines. An agent MUST answer a request
-  for any other function with the error `Could not find function: <f>`,
-  whatever the object behind the context happens to have.
+  member functions on an instance, static functions on a class - the
+  reserved `__createShared__`, `__createIsolated__`, `__delete__`,
+  `__callAll__` and `__callMatching__` are listed among them - and the
+  reserved functions no class info lists (`__unsubscribe__`,
+  `__registrations__`, `__end__`, `__present__`). An agent MUST answer a
+  request for any other function with the error
+  `Could not find function: <f>`, whatever the object behind the context
+  happens to have.
 - **CALL-2.** An agent MUST answer every request that reaches it and passes
   MSG-2, exactly once, and a promise a second time (CALL-6).
 - **CALL-3.** A request to a topic the agent does not subscribe never
@@ -1304,6 +1308,28 @@ with the class, and answer a create that fails validation with an error.
 
 *In vrpc-js:* the schema validates the first constructor argument (an
 options object) and fills in its defaults.
+
+### 16.5 A class offered in part
+
+An agent MAY offer a class without some of its functions, the reserved
+`__createShared__`, `__createIsolated__`, `__delete__`, `__callAll__` and
+`__callMatching__` among them. Its class info then lists what it offers
+(AG-9) and nothing else, and CALL-1 and CALL-3 hold for the rest as for any
+function the class does not have: also for the function a `__callAll__` or
+`__callMatching__` names (ALL-1). A class that does not list
+`__createShared__`, `__createIsolated__` and `__delete__` has the instances
+its agent's own program makes, and no other; the constructor's
+documentation (section 16.3) is carried while the class lists one of the
+two creates. A client MUST NOT take a reserved function for offered that
+the class info does not list.
+
+*In vrpc-js:* `include` and `exclude` at registration, each a list of
+function names. In a list `@nosideeffects` stands for every function the
+class declares free of side effects (section 16.3), `@create` for
+`__createShared__` and `__createIsolated__`, `@createShared` and
+`@createIsolated` for the one alone, `@delete` for `__delete__`.
+An `include` list offers `__callAll__` and `__callMatching__` unnamed,
+with the first member function it publishes.
 
 ## Appendix A: Example exchanges
 

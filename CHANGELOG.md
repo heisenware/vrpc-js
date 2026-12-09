@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **A class registers with the list of functions it publishes**: what an agent offered of a class was decided in the class's source alone - everything but a name beginning with `_`, a `#private` method and what the JSDoc or a TypeScript source marks private. So the same class could not be offered in full by one agent and in part by another, and every registered class took requests to make and delete its instances. `register`, `registerInstance` and the browser's `registerClass` now take `include`, the functions to publish and no other, or `exclude`, the functions to keep: lists of names, a name standing for the static and the member function alike, and `@nosideeffects` for every function the class declares free of side effects. What VRPC adds to a class needs none of its `__names__` in a list: `@create` stands for making instances from a client, `@delete` for deleting them - an `include` list without them leaves the class the instances its own program makes (`agent.create()`, `VrpcAdapter.delete()`) and no other -, `@createShared` and `@createIsolated` for the one kind of create alone (`exclude: ['@createShared']` serves isolated instances only), and `callAll` reaches the member functions a list publishes without being listed itself. The protocol's own names are taken as well, each for itself. What a list leaves out is not in the class info, its documentation stays inside - the constructor's goes with the last of the two creates -, and a request for it is answered `Could not find function`, directly and as the function a fan-out names. The agent does not subscribe a static function, a create or a delete its list leaves out: a client's call of one runs into its timeout, which now says that the class does not offer it (`... timed out (> 12000 ms): class "Press" of agent "line1" does not offer __createShared__: its class info does not list it`). A name the class has no function for fails the registration, as do both lists at once. Without a list a class publishes as before (protocol, section 16.5; guide *Offering classes from an agent*).
+
 ## [3.20.1] - Dec 4 2026
 
 ### Fixed

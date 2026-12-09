@@ -42,6 +42,8 @@ const EventEmitter = require('events')
 const SubscribeRetrier = require('./SubscribeRetrier')
 const ReconnectBackoff = require('./ReconnectBackoff')
 const NamePattern = require('./namePattern')
+// the protocol's own functions of a class: served as its class info lists them
+const { PROTOCOL: CLASS_PROTOCOL } = require('./functionList')
 const nosideeffects = require('./nosideeffects')
 const usage = require('./usage')
 
@@ -1830,7 +1832,13 @@ class VrpcClient extends EventEmitter {
       const call = `Proxy creation for class "${className}" on agent "${agent}" and domain "${this._domain}"`
       const timer = setTimeout(() => {
         forget()
-        reject(new Error(`${call} timed out (> ${this._timeout} ms)`))
+        reject(
+          new Error(
+            `${call} timed out (> ${this._timeout} ms)${this._because(
+              this._whyUnanswered(agent, className, f)
+            )}`
+          )
+        )
       }, this._timeout)
       const lose = reason => {
         clearTimeout(timer)
@@ -1964,10 +1972,17 @@ class VrpcClient extends EventEmitter {
     const names = list => (list || []).map(x => this._stripSignature(x))
     const info = classes[context]
     if (info) {
-      // the protocol's own functions are served for every class
-      if (typeof f !== 'string' || f.startsWith('__')) return ''
+      if (typeof f !== 'string') return ''
       const statics = names(info.staticFunctions)
       if (statics.includes(f)) return ''
+      // the protocol's own functions of a class are served as its class
+      // info lists them: a class offered in part may list none (section
+      // 16.5). Those of no class are served for every class
+      if (f.startsWith('__')) {
+        return CLASS_PROTOCOL.includes(f)
+          ? `class "${context}" of agent "${agent}" does not offer ${f}: its class info does not list it`
+          : ''
+      }
       if (names(info.memberFunctions).includes(f)) {
         return `"${f}" is a member function of class "${context}" - call it on an instance`
       }

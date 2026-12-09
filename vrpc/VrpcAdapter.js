@@ -45,6 +45,7 @@ const EventEmitter = require('events')
 const { nanoid } = require('nanoid')
 const Registrations = require('./Registrations')
 const NamePattern = require('./namePattern')
+const FunctionList = require('./functionList')
 const wireError = require('./wireError')
 
 // Node before 18.18 / 20.4 has no dispose symbols, and a class's
@@ -132,6 +133,25 @@ class VrpcAdapter {
    * for code whose source cannot carry it: merged over what the
    * documentation gives, function by function, e.g.
    * `{ read: { nosideeffects: true } }`
+   * @param {String[]} [options.include] the functions the class publishes,
+   * and no other: by name, for the static and the member function of a name
+   * alike. `@nosideeffects` stands for every function the class declares
+   * free of side effects, `@create` for making instances by request -
+   * `@createShared` and `@createIsolated` for the one kind alone - and
+   * `@delete` for deleting them: without these in the list no request
+   * makes or deletes an instance (this program still does, with `create`
+   * and `delete`). A call of all instances reaches the member functions the
+   * list publishes and needs no name. What the list leaves out is not in
+   * the class info, and a request for it is answered as for a function the
+   * class does not have. A name the class has no function for fails the
+   * registration
+   * @param {String[]} [options.exclude] the functions the class keeps, read
+   * as `include` is: everything else is published, making and deleting
+   * instances by request as well unless the list names them
+   * (`exclude: ['@createShared']` serves isolated instances only). A
+   * registration takes one of the two lists. Both take the protocol's own
+   * names as well, each for itself (`__createShared__`,
+   * `__createIsolated__`, `__delete__`, `__callAll__`, `__callMatching__`)
    *
    * NOTE: This function currently only supports registration of classes (either
    * when provided as object or when exported on the provided module path)
@@ -171,11 +191,26 @@ class VrpcAdapter {
    * documentation and provides it as meta information (see `register`)
    * @param {Object.<String, Object>} [options.meta] meta data per function,
    * merged over what the documentation gives (see `register`)
+   * @param {String[]} [options.include] the functions the instance
+   * publishes, and no other (see `register`). No request makes or deletes a
+   * registered instance: `@create`, `@delete` and the like are not for it
+   * @param {String[]} [options.exclude] the functions the instance keeps
+   * (see `register`)
    */
   static registerInstance (
     obj,
-    { className, instance, jsdocPath, onlyPublic = true, meta: declared = null } = {}
+    {
+      className,
+      instance,
+      jsdocPath,
+      onlyPublic = true,
+      meta: declared = null,
+      include,
+      exclude
+    } = {}
   ) {
+    const what = `instance ${JSON.stringify(instance)} of class ${JSON.stringify(className)}`
+    const list = FunctionList.of({ include, exclude }, what)
     // the instance's name is no class's, and the class's name no instance's
     VrpcAdapter._assertInstanceName(instance)
     if (!VrpcAdapter._functionRegistry.has(className)) {
@@ -198,16 +233,37 @@ class VrpcAdapter {
     if (onlyPublic) {
       memberFunctions = VrpcAdapter._onlyPublic(memberFunctions, docs, 'member')
     }
-    const meta = VrpcAdapter._composeMeta(obj, docs, declared, memberFunctions)
-    if (!VrpcAdapter._functionRegistry.has(className)) {
+    let meta = VrpcAdapter._composeMeta(obj, docs, declared, memberFunctions)
+    if (list) {
+      ;({ memberFunctions, meta } = FunctionList.publish(
+        list,
+        { staticFunctions: [], memberFunctions, meta },
+        what
+      ))
+    }
+    const registered = VrpcAdapter._functionRegistry.get(className)
+    if (!registered) {
       VrpcAdapter._functionRegistry.set(className, {
         memberFunctions,
         meta,
         Klass: {},
         withNew: false,
         staticFunctions: [],
-        schema: null
+        schema: null,
+        listed: list !== null
       })
+    } else if (list) {
+      // the class publishes what its registration said: a list that says
+      // otherwise would be read by nobody
+      const stands = new Set(registered.memberFunctions)
+      if (
+        stands.size !== memberFunctions.length ||
+        memberFunctions.some(name => !stands.has(name))
+      ) {
+        throw new Error(
+          `Cannot register ${what}: the class is registered and publishes other functions than \`${list.option}\` says`
+        )
+      }
     }
     VrpcAdapter._instances.set(instance, {
       className,
@@ -380,9 +436,13 @@ class VrpcAdapter {
       withNew = true,
       schema = null,
       jsdoc = true,
-      meta: declared = null
+      meta: declared = null,
+      include,
+      exclude
     } = {}
   ) {
+    const what = `class ${JSON.stringify(Klass.name)}`
+    const list = FunctionList.of({ include, exclude }, what)
     // Get all static static functions
     const docs =
       jsdoc && absJsdocPath
@@ -393,19 +453,23 @@ class VrpcAdapter {
       staticFunctions = VrpcAdapter._onlyPublic(staticFunctions, docs, 'static')
     }
     // Inject constructor and destructor
-    staticFunctions.push('__createIsolated__')
-    staticFunctions.push('__createShared__')
-    staticFunctions.push('__callAll__')
-    staticFunctions.push('__callMatching__')
-    staticFunctions.push('__delete__')
+    staticFunctions.push(...FunctionList.PROTOCOL)
     let memberFunctions = VrpcAdapter._extractMemberFunctions(Klass)
     if (onlyPublic) {
       memberFunctions = VrpcAdapter._onlyPublic(memberFunctions, docs, 'member')
     }
-    const meta = VrpcAdapter._composeMeta(Klass, docs, declared, [
+    let meta = VrpcAdapter._composeMeta(Klass, docs, declared, [
       ...staticFunctions,
       ...memberFunctions
     ])
+    // a list says what of all this the class publishes
+    if (list) {
+      ;({ staticFunctions, memberFunctions, meta } = FunctionList.publish(
+        list,
+        { staticFunctions, memberFunctions, meta },
+        what
+      ))
+    }
     VrpcAdapter._assertClassName(Klass.name)
     VrpcAdapter._functionRegistry.set(Klass.name, {
       Klass,
@@ -413,7 +477,8 @@ class VrpcAdapter {
       staticFunctions,
       memberFunctions,
       schema,
-      meta
+      meta,
+      listed: list !== null
     })
   }
 
@@ -737,6 +802,7 @@ class VrpcAdapter {
   }
 
   static _dispatch (json) {
+    VrpcAdapter._assertListed(json)
     switch (json.f) {
       case '__createIsolated__':
         VrpcAdapter._handleCreateIsolated(json)
@@ -766,6 +832,22 @@ class VrpcAdapter {
         // this call may have the side-effect of taking a listener on board
         VrpcAdapter._handleCall(json)
     }
+  }
+
+  /**
+   * Refuses a request for one of the protocol's own functions that the
+   * class's list leaves out (CALL-1): it is answered as for a function the
+   * class does not have. A class registered without a list publishes them
+   * all. The agent's own housekeeping passes as VrpcAdapter.LOCAL_SENDER,
+   * and `create` and `delete` of this program never come here: a call
+   * inside the process is no request.
+   */
+  static _assertListed (json) {
+    if (!FunctionList.PROTOCOL.includes(json.f)) return
+    if (json.s === VrpcAdapter.LOCAL_SENDER) return
+    const entry = VrpcAdapter._functionRegistry.get(json.c)
+    if (!entry || !entry.listed || entry.staticFunctions.includes(json.f)) return
+    throw new Error(`Could not find function: ${json.f}`)
   }
 
   // an error as it travels: `{ message, cause? }`, whatever was thrown
