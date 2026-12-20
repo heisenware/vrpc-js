@@ -5,7 +5,7 @@
 [![CI](https://github.com/heisenware/vrpc-js/actions/workflows/ci.yml/badge.svg)](https://github.com/heisenware/vrpc-js/actions/workflows/ci.yml)
 
 **Call classes in other programs as if they were local.** VRPC (Variadic
-Remote Procedure Call) makes the classes of a Node.js, C++, Python or
+Remote Procedure Calls) makes the classes of a Node.js, C++, Python or
 Arduino program callable from any other program - a backend service, a
 browser, a device - across any network, without REST routes, schemas or
 WebSocket plumbing.
