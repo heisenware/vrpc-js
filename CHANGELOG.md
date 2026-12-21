@@ -5,11 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.22.1] - Dec 21 2026
 
 ### Fixed
 
-- **A client that ends does not take the process with it**: `end()` removes every listener with the call, and with them the client's own for its `error` event, the one that keeps an error nobody listens to from being thrown. The connection was still closing then. When the broker, or a proxy in between, reset it in that moment, the process ended with `Unhandled 'error' event` (`ECONNRESET`), out of the socket, where no caller could catch it. A client that ended while its first connection was still being attempted met the same when the attempt failed afterwards (`ECONNREFUSED`). The client now keeps its own listener: such an error is logged at debug level, and `end()` resolves as it does without it. The listeners of the program are removed with the call as before and hear nothing of it.
+- **A client that ends does not take the process with it**: `end()` removes every listener with the call, and with them the client's own for its `error` event, the one that keeps an error nobody listens to from being thrown. The connection was still closing then. When the broker, or a proxy in between, reset it in that moment, the process ended with `Unhandled 'error' event` (`ECONNRESET`), out of the socket, where no caller could catch it. A client that ended while its first connection was still being attempted met the same when the attempt failed afterwards (`ECONNREFUSED`). The client now keeps its own listener: such an error is logged at debug level, and `end()` resolves as it does without it. One case stays as it was: an `end()` that waits for the broker's acknowledgement, as it does with `bestEffort: false` for the client's last message, does not resolve when the reset comes first. The listeners of the program are removed with the call as before and hear nothing of it.
 
 ## [3.22.0] - Dec 21 2026
 
