@@ -399,7 +399,7 @@ class VrpcClient extends EventEmitter {
     if (password === undefined) delete options.password
 
     // an 'error' nobody listens to would be thrown. One listener, however
-    // often the client connects (end() takes it away with the others)
+    // often the client connects
     if (!this.listeners('error').includes(this._onError)) {
       this.on('error', this._onError)
     }
@@ -1678,7 +1678,8 @@ class VrpcClient extends EventEmitter {
    *
    * Every listener is removed with the call. Those of 'close' and 'end'
    * that listen then still hear the connection close and end: 'end' is the
-   * client's last event.
+   * client's last event. An error of the connection that closes is logged,
+   * at debug level, and not thrown.
    *
    * @emits VrpcClient#close
    * @emits VrpcClient#end
@@ -1717,6 +1718,10 @@ class VrpcClient extends EventEmitter {
       ...this.listeners('end')
     ]
     this.removeAllListeners()
+    // but the client's own (see connect): a connection that is reset while
+    // it closes, or an attempt that fails after it was given up on, still
+    // tells an 'error', which would be thrown and end the process
+    this.on('error', this._onError)
     // the agents withdraw what this connection held: nothing to declare
     // again, nothing left to withdraw
     this._cachedSubscriptions = {}

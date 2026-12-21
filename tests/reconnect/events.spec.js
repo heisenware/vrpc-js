@@ -95,8 +95,9 @@ describe('what a client tells of its connection', function () {
     await sleep(300)
     assert.deepEqual(seen, ['close', 'end'])
     assert.deepEqual(others, [])
-    // nobody listens any more
-    assert.deepEqual(client.eventNames(), [])
+    // nobody listens any more, but the client to its own errors
+    assert.deepEqual(client.eventNames(), ['error'])
+    assert.strictEqual(client.listenerCount('error'), 1)
     // ended twice is ended once
     await client.end()
     assert.deepEqual(seen, ['close', 'end'])

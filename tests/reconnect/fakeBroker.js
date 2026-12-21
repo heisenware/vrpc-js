@@ -35,6 +35,11 @@ class FakeBroker {
     for (const socket of this._open) socket.destroy()
   }
 
+  /** Resets every open connection, as a broker or a proxy that dies does. */
+  reset () {
+    for (const socket of this._open) socket.resetAndDestroy()
+  }
+
   async stop () {
     this.drop()
     await new Promise(resolve => this._server.close(resolve))

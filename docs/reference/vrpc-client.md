@@ -620,7 +620,8 @@ in again by itself, whatever became of its connection before.
 
 Every listener is removed with the call. Those of 'close' and 'end'
 that listen then still hear the connection close and end: 'end' is the
-client's last event.
+client's last event. An error of the connection that closes is logged,
+at debug level, and not thrown.
 
 **Kind**: instance method of [<code>VrpcClient</code>](#VrpcClient)  
 **Returns**: <code>Promise</code> - Resolves when ended  
