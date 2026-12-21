@@ -128,9 +128,9 @@ them apart:
   every subscriber, and the client emits `ended` (id, reason, by, info);
   the subscription is gone until somebody subscribes again.
 - A **loss** is not decided. The agent went offline, or the instance went
-  away. The client emits `lost` (id, reason, info) - and a loss heals:
-  when the agent of a lost subscription comes back, the client subscribes
-  again by itself and emits `healed`. An agent that only lost its
+  away, alone or with its class. The client emits `lost` (id, reason,
+  info) - and a loss heals: when the agent of a lost subscription comes
+  back, the client subscribes again by itself and emits `healed`. An agent that only lost its
   connection still holds the subscription and changes nothing; one that
   restarted registers it anew. The loss of an instance is yours to heal:
   create it again, then subscribe again.

@@ -187,6 +187,12 @@ async function use (): Promise<void> {
   client.on('agent', ({ agent, status }) => console.log(agent, status === 'online'))
   client.on('lost', (id, reason, { agent, functionName }) => console.log(id, reason, agent, functionName))
   client.on('instanceNew', (added, { className }) => console.log(added.length, className))
+  client.on('classGone', ({ agent, className }) => console.log(agent, className))
+  client.on('agentGone', ({ domain, agent }) => console.log(domain, agent))
+  // @ts-expect-error an agent that is gone has no status left
+  client.on('agentGone', ({ status }) => status)
+  client.on('close', () => console.log('closed'))
+  client.on('end', () => console.log('ended'))
   // @ts-expect-error an agent's status is online or offline
   client.on('agent', ({ status }) => status === 'away')
   // any other event of an emitter

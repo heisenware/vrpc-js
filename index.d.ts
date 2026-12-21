@@ -368,15 +368,19 @@ export interface AnsweredError extends Error {
 export interface VrpcClientEvents {
   /** An agent appeared, or went online or offline */
   agent: (info: { domain: string, agent: string, status: 'online' | 'offline', hostname: string, version: string }) => void
+  /** An agent was unregistered: it left the list with its classes and instances */
+  agentGone: (info: { domain: string, agent: string }) => void
   /** A class appeared, or its instances or functions changed */
   class: (info: { domain: string, agent: string, className: string, instances: string[], memberFunctions: string[], staticFunctions: string[], meta: MetaData }) => void
+  /** A class is no longer offered: it left the list with its instances */
+  classGone: (info: { domain: string, agent: string, className: string }) => void
   instanceNew: (addedInstances: string[], info: { domain: string, agent: string, className: string }) => void
   instanceGone: (removedInstances: string[], info: { domain: string, agent: string, className: string }) => void
   /** A registration a subscription held ended, not by the subscriber */
   ended: (id: string, reason: string, by: string | null, info: SubscriptionInfo & { context: string, failed: boolean }) => void
   /** An event, or a one-shot callback, whose arguments could not travel */
   undelivered: (id: string, error: { message: string }, info: Partial<SubscriptionInfo>) => void
-  /** A subscription was lost: `'agentOffline'`, `'instanceGone'` or an error message */
+  /** A subscription was lost: `'agentOffline'`, `'instanceGone'`, `'classGone'` or an error message */
   lost: (id: string, reason: string, info: SubscriptionInfo) => void
   /** A subscription lost with its agent is back */
   healed: (id: string, info: SubscriptionInfo) => void

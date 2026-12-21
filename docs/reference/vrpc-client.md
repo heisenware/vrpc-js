@@ -42,6 +42,8 @@ functions as provided through one or more (distributed) agents.
     * ["class" (info)](#VrpcClient+event_class)
     * ["instanceNew" (addedInstances, info)](#VrpcClient+event_instanceNew)
     * ["instanceGone" (removedInstances, info)](#VrpcClient+event_instanceGone)
+    * ["classGone" (info)](#VrpcClient+event_classGone)
+    * ["agentGone" (info)](#VrpcClient+event_agentGone)
     * ["ended" (id, reason, by, info)](#VrpcClient+event_ended)
     * ["undelivered" (id, error, info)](#VrpcClient+event_undelivered)
     * ["lost" (id, reason, info)](#VrpcClient+event_lost)
@@ -596,8 +598,13 @@ Reconnects to the broker by using a different token
 Unregisters (= removal of persisted information) an offline agent. A
 client that only observes (`nosideeffects`) may not.
 
+What the broker retains of the agent is cleared, so every connected
+client forgets the agent with its classes and instances (see the
+'agentGone' event), this one at once.
+
 **Kind**: instance method of [<code>VrpcClient</code>](#VrpcClient)  
 **Returns**: <code>Promise.&lt;Boolean&gt;</code> - Resolves to true in case of success, false otherwise  
+**Emits**: [<code>agentGone</code>](#VrpcClient+event_agentGone)  
 **Params**
 
 - agent - The agent to be unregistered
@@ -611,8 +618,13 @@ client that only observes (`nosideeffects`) may not.
 Ends the connection to the broker, for good: the client does not log
 in again by itself, whatever became of its connection before.
 
+Every listener is removed with the call. Those of 'close' and 'end'
+that listen then still hear the connection close and end: 'end' is the
+client's last event.
+
 **Kind**: instance method of [<code>VrpcClient</code>](#VrpcClient)  
 **Returns**: <code>Promise</code> - Resolves when ended  
+**Emits**: [<code>close</code>](#VrpcClient+event_close), [<code>end</code>](#VrpcClient+event_end)  
 
 * * *
 
@@ -621,8 +633,9 @@ in again by itself, whatever became of its connection before.
 ### "agent" (info)
 Event 'agent'
 
-This event is fired whenever an agent is added or removed, or whenever
-an agent changes its status (switches between online or offline).
+This event is fired whenever an agent is added, or whenever an agent
+changes its status (switches between online or offline). An agent that
+is unregistered is told by 'agentGone'.
 
 **Kind**: event emitted by [<code>VrpcClient</code>](#VrpcClient)  
 **Params**
@@ -642,8 +655,9 @@ an agent changes its status (switches between online or offline).
 ### "class" (info)
 Event 'class'
 
-Emitted whenever a class is added or removed, or when instances
-or functions of this class have changed.
+Emitted whenever a class is added, or when instances or functions of
+this class have changed. A class its agent no longer offers is told by
+'classGone'.
 
 **Kind**: event emitted by [<code>VrpcClient</code>](#VrpcClient)  
 **Params**
@@ -694,6 +708,50 @@ Emitted whenever a new instance was removed.
     - .domain <code>String</code> - Domain name
     - .agent <code>String</code> - Agent name
     - .className <code>String</code> - Class name
+
+
+* * *
+
+<a id="VrpcClient+event_classGone"></a>
+
+### "classGone" (info)
+Event 'classGone'
+
+Emitted when a class is no longer offered: its agent took the class info
+back, or was unregistered (then for each of its classes, before
+'agentGone'). The class has left what the client lists. 'instanceGone'
+names its instances before, and what the client had subscribed on them
+and on the class itself is 'lost'.
+
+**Kind**: event emitted by [<code>VrpcClient</code>](#VrpcClient)  
+**Params**
+
+- info <code>Object</code>
+    - .domain <code>String</code> - Domain name
+    - .agent <code>String</code> - Agent name
+    - .className <code>String</code> - Class name
+
+
+* * *
+
+<a id="VrpcClient+event_agentGone"></a>
+
+### "agentGone" (info)
+Event 'agentGone'
+
+Emitted when an agent was unregistered: what the broker retained of it
+was cleared, by its own `end({ unregister: true })` or by any client's
+`unregisterAgent()`. The agent has left what the client lists, with its
+classes ('classGone') and their instances ('instanceGone'). Every
+connected client is told, and one that connects later never hears of the
+agent. An agent that serves again is told by 'agent', as a new one.
+
+**Kind**: event emitted by [<code>VrpcClient</code>](#VrpcClient)  
+**Params**
+
+- info <code>Object</code>
+    - .domain <code>String</code> - Domain name
+    - .agent <code>String</code> - Agent name
 
 
 * * *
@@ -749,17 +807,17 @@ className, instance and functionName
 Event 'lost'
 
 Emitted when a subscription is lost: its agent went offline
-(`'agentOffline'`), its instance went away (`'instanceGone'`), or a
-declaration again failed (the error's message). A subscription on an agent
-of protocol 4 that went offline is declared again once the agent is back
-('healed'); every other lost subscription is gone, and declaring it again
-is the consumer's.
+(`'agentOffline'`), its instance went away (`'instanceGone'`), its class
+is no longer offered (`'classGone'`), or a declaration again failed (the
+error's message). A subscription on an agent of protocol 4 that went
+offline is declared again once the agent is back ('healed'); every other
+lost subscription is gone, and declaring it again is the consumer's.
 
 **Kind**: event emitted by [<code>VrpcClient</code>](#VrpcClient)  
 **Params**
 
 - id <code>String</code> - The subscription id
-- reason <code>String</code> - `'agentOffline'`, `'instanceGone'` or an error message
+- reason <code>String</code> - `'agentOffline'`, `'instanceGone'`, `'classGone'` or an error message
 - info <code>Object</code> - The subscription (agent, className, instance,
 functionName, event, callAll)
 
@@ -789,15 +847,11 @@ functionName, event, callAll)
 ### "connect"
 Event 'connect'
 
-Emitted on successful (re)connection (i.e. connack rc=0).
+Emitted when the broker accepted a connection, the first and every later
+one. The client's own subscriptions follow: `connect()` resolves once
+they stand. It carries no argument.
 
 **Kind**: event emitted by [<code>VrpcClient</code>](#VrpcClient)  
-**Properties**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| sessionPresent | <code>Boolean</code> | A session from a previous connection is already present |
-
 
 * * *
 
@@ -817,7 +871,9 @@ Emitted when a reconnect starts.
 ### "close"
 Event 'close'
 
-Emitted after a disconnection.
+Emitted when the connection to the broker closed: it was lost (after
+'offline'), an attempt to connect failed, or the client ended it. The
+calls that waited for an answer have been rejected by then.
 
 **Kind**: event emitted by [<code>VrpcClient</code>](#VrpcClient)  
 
@@ -857,8 +913,9 @@ event:
 ### "end"
 Event 'end'
 
-Emitted when mqtt.Client#end() is called. If a callback was passed to
-mqtt.Client#end(), this event is emitted once the callback returns.
+Emitted once `end()` has ended the connection, to whoever listened when
+it was called. It is the client's last event: `end()` removes every
+listener.
 
 **Kind**: event emitted by [<code>VrpcClient</code>](#VrpcClient)  
 

@@ -1276,11 +1276,11 @@ class VrpcAgent extends EventEmitter {
 /**
  * Event 'connect'
  *
- * Emitted on successful (re)connection (i.e. connack rc=0).
+ * Emitted once the agent serves after it connected, the first time and
+ * every later one: its request topics are subscribed and its info is
+ * announced. It carries no argument.
  *
  * @event VrpcAgent#connect
- * @type {Object}
- * @property {Boolean} sessionPresent - A session from a previous connection is already present
  */
 
 /**

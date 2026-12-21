@@ -259,6 +259,10 @@ class VrpcClient extends EventEmitter {
       subscribe: (topics, options) => this._mqttSubscribe(topics, options).catch(() => {}),
       log: this._log
     })
+    // the client's own listener for its 'error' event (see connect)
+    this._onError = err => {
+      this._log.debug(`Encountered MQTT error: ${err.message}`)
+    }
     // the options nobody reads that were named already (_usage)
     this._namedOptions = new Set()
     usage.warnUnknown(this._log, 'VrpcClient', arguments[0], OPTIONS.VrpcClient)
@@ -394,9 +398,11 @@ class VrpcClient extends EventEmitter {
     if (username === undefined) delete options.username
     if (password === undefined) delete options.password
 
-    this.on('error', err => {
-      this._log.debug(`Encountered MQTT error: ${err.message}`)
-    })
+    // an 'error' nobody listens to would be thrown. One listener, however
+    // often the client connects (end() takes it away with the others)
+    if (!this.listeners('error').includes(this._onError)) {
+      this.on('error', this._onError)
+    }
 
     this._client = mqtt.connect(this._broker, options)
     const client = this._client
@@ -429,6 +435,7 @@ class VrpcClient extends EventEmitter {
       // the next connection subscribes its inbox anew
       if (this._client === client) this._inboxReady = false
       this._loseAnswers(() => true, 'this client lost its connection')
+      this.emit('close')
     })
 
     this._client.stream.on('error', err => {
@@ -489,12 +496,25 @@ class VrpcClient extends EventEmitter {
     })
 
     this._client.on('message', (topic, message, packet) => {
-      if (message.length === 0) return
       try {
         const tokens = topic.split('/')
         const [domain, agent, klass, instance] = tokens
         if (domain !== this._domain) {
           this._log.warn(`Received message from foreign domain: ${domain}`)
+          return
+        }
+        // a zero-length message takes back what its topic retained (TR-4):
+        // an agent info, or a class info (CL-13). On any other topic it
+        // says nothing
+        if (message.length === 0) {
+          if (tokens.length === 3 && klass === '__agentInfo__') {
+            this._forgetAgent(agent)
+          } else if (
+            tokens.length === 4 &&
+            (instance === '__classInfo__' || instance === '__classInfoConcise__')
+          ) {
+            this._forgetClass(agent, klass)
+          }
           return
         }
         // an agent asks whether this connection is still there
@@ -816,7 +836,7 @@ class VrpcClient extends EventEmitter {
     await this._waitUntilInbox(json, agent)
     this._mqttPublish(topic, JSON.stringify(json))
     delete this._proxies[`${agent}/${className}/${instance}`]
-    const deleted = await this._handleAgentAnswer(json, agent)
+    const deleted = await this._handleAgentAnswer(json, agent, topic)
     if (deleted === true) {
       this._ownIsolated.delete(`${agent}/${className}/${instance}`)
     }
@@ -840,6 +860,53 @@ class VrpcClient extends EventEmitter {
     const domain = this._domain
     this.emit('instanceGone', [instance], { domain, agent, className })
     this._clearCachedSubscriptions({ lostInstance: instance, agent, className })
+  }
+
+  /**
+   * A class info was taken back: its agent no longer offers the class
+   * (CL-13). The class leaves this client's view with all it had: its
+   * instances are gone, as a class info that no longer lists them says it,
+   * and so is what this client subscribed on the class itself.
+   */
+  _forgetClass (agent, className) {
+    const info = this._agents[agent] && this._agents[agent].classes[className]
+    if (!info) return
+    delete this._agents[agent].classes[className]
+    const domain = this._domain
+    const instances = Array.isArray(info.instances) ? info.instances : []
+    if (instances.length > 0) {
+      this.emit('instanceGone', instances, { domain, agent, className })
+    }
+    // the isolated instances this connection made of it went along
+    const gone = [...instances]
+    for (const [key, own] of Array.from(this._ownIsolated)) {
+      if (own.agent !== agent || own.className !== className) continue
+      this._ownIsolated.delete(key)
+      gone.push(own.instance)
+    }
+    for (const lostInstance of gone) {
+      delete this._proxies[`${agent}/${className}/${lostInstance}`]
+      this._clearCachedSubscriptions({ lostInstance, agent, className })
+    }
+    this._clearCachedSubscriptions({ lostClass: className, agent })
+    this.emit('classGone', { domain, agent, className })
+  }
+
+  /**
+   * An agent info was taken back: the agent was unregistered (CL-13). It
+   * leaves this client's view with its classes, and nothing waits for it
+   * to come back.
+   */
+  _forgetAgent (agent) {
+    const info = this._agents[agent]
+    if (!info) return
+    for (const className of Object.keys(info.classes)) {
+      this._forgetClass(agent, className)
+    }
+    delete this._agents[agent]
+    this._redeclare.delete(agent)
+    this._pendingWithdrawals.delete(agent)
+    this.emit('agentGone', { domain: this._domain, agent })
   }
 
   /**
@@ -884,10 +951,12 @@ class VrpcClient extends EventEmitter {
       p: this._vrpcClientId
     }
     const topic = `${this._domain}/${agent}/${className}/__static__/${functionName}`
-    this._declare(json, topic)
-    await this._waitUntilClassIsOnline(agent, className)
-    this._mqttPublish(topic, JSON.stringify(json))
-    return this._handleAgentAnswer(json, agent)
+    return this._declaring(wrapped, async () => {
+      await this._waitUntilClassIsOnline(agent, className)
+      this._declare(json, topic)
+      this._mqttPublish(topic, JSON.stringify(json))
+      return this._handleAgentAnswer(json, agent, topic)
+    })
   }
 
   /**
@@ -991,10 +1060,12 @@ class VrpcClient extends EventEmitter {
       selection === undefined
         ? [functionName, ...wrapped]
         : [selection, functionName, ...wrapped]
-    this._declare(json, topic)
-    await this._waitUntilClassIsOnline(agent, className)
-    this._mqttPublish(topic, JSON.stringify(json))
-    return this._handleAgentAnswer(json, agent)
+    return this._declaring(wrapped, async () => {
+      await this._waitUntilClassIsOnline(agent, className)
+      this._declare(json, topic)
+      this._mqttPublish(topic, JSON.stringify(json))
+      return this._handleAgentAnswer(json, agent, topic)
+    })
   }
 
   /**
@@ -1318,7 +1389,7 @@ class VrpcClient extends EventEmitter {
     }
     const topic = `${this._domain}/${agent}/${className}/${instance || '__static__'}/${f}`
     this._mqttPublish(topic, JSON.stringify(json))
-    return this._handleAgentAnswer(json, agent)
+    return this._handleAgentAnswer(json, agent, topic)
   }
 
   /**
@@ -1374,7 +1445,7 @@ class VrpcClient extends EventEmitter {
     const topic = `${this._domain}/${agent}/${className}/__static__/__unsubscribe__`
     this._mqttPublish(topic, JSON.stringify(json))
     try {
-      await this._handleAgentAnswer(json, agent)
+      await this._handleAgentAnswer(json, agent, topic)
     } catch (err) {
       this._log.debug(`Withdrawing subscriptions failed: ${err.message}`)
     }
@@ -1411,7 +1482,7 @@ class VrpcClient extends EventEmitter {
     const topic = `${this._domain}/${sub.agent}/${sub.className}/${sub.instance}/${f}`
     this._mqttPublish(topic, JSON.stringify(json))
     try {
-      await this._handleAgentAnswer(json, sub.agent)
+      await this._handleAgentAnswer(json, sub.agent, topic)
     } catch (err) {
       this._log.debug(`Removing a subscription failed: ${err.message}`)
     }
@@ -1569,6 +1640,11 @@ class VrpcClient extends EventEmitter {
    * Unregisters (= removal of persisted information) an offline agent. A
    * client that only observes (`nosideeffects`) may not.
    *
+   * What the broker retains of the agent is cleared, so every connected
+   * client forgets the agent with its classes and instances (see the
+   * 'agentGone' event), this one at once.
+   *
+   * @emits VrpcClient#agentGone
    * @param agent The agent to be unregistered
    * @returns {Promise<Boolean>} Resolves to true in case of success, false otherwise
    */
@@ -1588,8 +1664,9 @@ class VrpcClient extends EventEmitter {
           this._mqttPublish(classTopic, null, { retain: true })
         }
       }
-      // Synchronize local cache
-      delete this._agents[agent]
+      // gone for this client at once, as for every other one the cleared
+      // infos reach
+      this._forgetAgent(agent)
       return true
     }
     return false
@@ -1599,6 +1676,12 @@ class VrpcClient extends EventEmitter {
    * Ends the connection to the broker, for good: the client does not log
    * in again by itself, whatever became of its connection before.
    *
+   * Every listener is removed with the call. Those of 'close' and 'end'
+   * that listen then still hear the connection close and end: 'end' is the
+   * client's last event.
+   *
+   * @emits VrpcClient#close
+   * @emits VrpcClient#end
    * @returns {Promise} Resolves when ended
    */
   async end () {
@@ -1613,7 +1696,8 @@ class VrpcClient extends EventEmitter {
     ENDED.add(client)
     // only a connection has someone to tell: a lost one's will has spoken,
     // a refused one never announced anything
-    if (client.connected) {
+    const connected = client.connected
+    if (connected) {
       this._mqttPublish(
         `${this._vrpcConnectionId}/__clientInfo__`,
         JSON.stringify({
@@ -1625,6 +1709,13 @@ class VrpcClient extends EventEmitter {
     }
     this._loseAnswers(() => true, 'the client ended')
     this._eventEmitter.removeAllListeners()
+    // nobody listens from here on, as it always was: a connection made
+    // right after keeps the listeners it brings. Whoever listens now is
+    // still told that this connection closed, if there was one, and ended
+    const farewell = [
+      ...(connected ? this.listeners('close') : []),
+      ...this.listeners('end')
+    ]
     this.removeAllListeners()
     // the agents withdraw what this connection held: nothing to declare
     // again, nothing left to withdraw
@@ -1633,9 +1724,10 @@ class VrpcClient extends EventEmitter {
     this._pendingWithdrawals.clear()
     this._inboxReady = false
     this._client = null // Prevent race conditions during shutdown
-    return new Promise(resolve =>
+    await new Promise(resolve =>
       VrpcClient._endMqtt(client, false, {}, resolve)
     )
+    for (const listener of farewell) listener.call(this)
   }
 
   // Private functions
@@ -1835,7 +1927,7 @@ class VrpcClient extends EventEmitter {
         reject(
           new Error(
             `${call} timed out (> ${this._timeout} ms)${this._because(
-              this._whyUnanswered(agent, className, f)
+              this._whyUnanswered(agent, topic)
             )}`
           )
         )
@@ -1964,15 +2056,20 @@ class VrpcClient extends EventEmitter {
 
   // why a request got no answer: an agent subscribes the static functions
   // its class info lists and the instances that exist, so a request for
-  // anything else reaches nobody
-  _whyUnanswered (agent, context, f) {
+  // anything else reaches nobody. Judged is the topic the request went to,
+  // `<domain>/<agent>/<class>/<instance or __static__>/<function>`, not
+  // what it carries: a callAll goes to the class's __callAll__ and only
+  // names a member function
+  _whyUnanswered (agent, topic) {
     const noAgent = this._whyNoAgent(agent)
     if (noAgent) return noAgent
-    const { classes } = this._agents[agent]
+    // nothing to judge by: no reason is better than a wrong one
+    if (typeof topic !== 'string') return ''
+    const [, , className, context, f] = topic.split('/')
+    const info = this._agents[agent].classes[className]
     const names = list => (list || []).map(x => this._stripSignature(x))
-    const info = classes[context]
-    if (info) {
-      if (typeof f !== 'string') return ''
+    if (context === '__static__') {
+      if (!info) return this._whyNoClass(agent, className)
       const statics = names(info.staticFunctions)
       if (statics.includes(f)) return ''
       // the protocol's own functions of a class are served as its class
@@ -1980,22 +2077,18 @@ class VrpcClient extends EventEmitter {
       // 16.5). Those of no class are served for every class
       if (f.startsWith('__')) {
         return CLASS_PROTOCOL.includes(f)
-          ? `class "${context}" of agent "${agent}" does not offer ${f}: its class info does not list it`
+          ? `class "${className}" of agent "${agent}" does not offer ${f}: its class info does not list it`
           : ''
       }
       if (names(info.memberFunctions).includes(f)) {
-        return `"${f}" is a member function of class "${context}" - call it on an instance`
+        return `"${f}" is a member function of class "${className}" - call it on an instance`
       }
-      return `class "${context}" of agent "${agent}" lists no static function "${f}" (it lists: ${usage.listed(
+      return `class "${className}" of agent "${agent}" lists no static function "${f}" (it lists: ${usage.listed(
         statics.filter(x => !x.startsWith('__'))
       )})`
     }
-    const listed = Object.values(classes).some(({ instances }) =>
-      (instances || []).includes(context)
-    )
-    const own = Array.from(this._ownIsolated.values()).some(
-      x => x.agent === agent && x.instance === context
-    )
+    const listed = !!info && (info.instances || []).includes(context)
+    const own = this._ownIsolated.has(`${agent}/${className}/${context}`)
     return listed || own
       ? ''
       : `agent "${agent}" lists no instance "${context}" - it was deleted, or never existed`
@@ -2071,11 +2164,9 @@ class VrpcClient extends EventEmitter {
               v: VRPC_PROTOCOL_VERSION,
               p: this._vrpcClientId
             }
-            this._mqttPublish(
-              `${targetTopic}/${functionName}`,
-              JSON.stringify(json)
-            )
-            return this._handleAgentAnswer(json, agent)
+            const topic = `${targetTopic}/${functionName}`
+            this._mqttPublish(topic, JSON.stringify(json))
+            return this._handleAgentAnswer(json, agent, topic)
           } catch (err) {
             throw new Error(
               `Could not remotely call "${functionName}" because: ${err.message}`
@@ -2095,30 +2186,30 @@ class VrpcClient extends EventEmitter {
           args
         })
         if (!wrapped) return true // Skipping remote call -> handled locally
-        await this._waitUntilInbox({ c: instance, f: functionName }, agent)
-        try {
-          const json = {
-            c: instance,
-            f: functionName,
-            a: wrapped,
-            i: `${this._instance}-${
-              this._invokeId++ % Number.MAX_SAFE_INTEGER
-            }`,
-            s: this._vrpcConnectionId,
-            v: VRPC_PROTOCOL_VERSION,
-            p: this._vrpcClientId
+        return this._declaring(wrapped, async () => {
+          await this._waitUntilInbox({ c: instance, f: functionName }, agent)
+          try {
+            const json = {
+              c: instance,
+              f: functionName,
+              a: wrapped,
+              i: `${this._instance}-${
+                this._invokeId++ % Number.MAX_SAFE_INTEGER
+              }`,
+              s: this._vrpcConnectionId,
+              v: VRPC_PROTOCOL_VERSION,
+              p: this._vrpcClientId
+            }
+            const topic = `${targetTopic}/${functionName}`
+            this._declare(json, topic)
+            this._mqttPublish(topic, JSON.stringify(json))
+            return this._handleAgentAnswer(json, agent, topic)
+          } catch (err) {
+            throw new Error(
+              `Could not remotely call "${functionName}" because: ${err.message}`
+            )
           }
-          this._declare(json, `${targetTopic}/${functionName}`)
-          this._mqttPublish(
-            `${targetTopic}/${functionName}`,
-            JSON.stringify(json)
-          )
-          return this._handleAgentAnswer(json, agent)
-        } catch (err) {
-          throw new Error(
-            `Could not remotely call "${functionName}" because: ${err.message}`
-          )
-        }
+        })
       }
     })
     if (!uniqueFuncs.has('vrpcOn') && !uniqueFuncs.has('vrpcOff')) {
@@ -2134,30 +2225,30 @@ class VrpcClient extends EventEmitter {
           args: [functionName, ...args]
         })
         if (!wrapped) return // Skipping remote call -> handled locally
-        await this._waitUntilInbox({ c: instance, f: functionName }, agent)
-        try {
-          const json = {
-            c: instance,
-            f: functionName,
-            a: wrapped.slice(1), // first argument was remote function name
-            i: `${this._instance}-${
-              this._invokeId++ % Number.MAX_SAFE_INTEGER
-            }`,
-            s: this._vrpcConnectionId,
-            v: VRPC_PROTOCOL_VERSION,
-            p: this._vrpcClientId
+        return this._declaring(wrapped, async () => {
+          await this._waitUntilInbox({ c: instance, f: functionName }, agent)
+          try {
+            const json = {
+              c: instance,
+              f: functionName,
+              a: wrapped.slice(1), // first argument was remote function name
+              i: `${this._instance}-${
+                this._invokeId++ % Number.MAX_SAFE_INTEGER
+              }`,
+              s: this._vrpcConnectionId,
+              v: VRPC_PROTOCOL_VERSION,
+              p: this._vrpcClientId
+            }
+            const topic = `${targetTopic}/${functionName}`
+            this._declare(json, topic)
+            this._mqttPublish(topic, JSON.stringify(json))
+            return this._handleAgentAnswer(json, agent, topic)
+          } catch (err) {
+            throw new Error(
+              `Could not remotely call "${functionName}" because: ${err.message}`
+            )
           }
-          this._declare(json, `${targetTopic}/${functionName}`)
-          this._mqttPublish(
-            `${targetTopic}/${functionName}`,
-            JSON.stringify(json)
-          )
-          return this._handleAgentAnswer(json, agent)
-        } catch (err) {
-          throw new Error(
-            `Could not remotely call "${functionName}" because: ${err.message}`
-          )
-        }
+        })
       }
       // withdraws this client's subscriptions of a function on this instance
       proxy.vrpcOff = async functionName => {
@@ -2177,7 +2268,15 @@ class VrpcClient extends EventEmitter {
     return proxy
   }
 
-  async _handleAgentAnswer ({ i, c, f, a }, agent) {
+  /**
+   * Waits for the answer to a request.
+   *
+   * @param {Object} json The request
+   * @param {String} agent The agent it went to
+   * @param {String} topic The topic it went to: what a missing answer is
+   * explained by (_whyUnanswered)
+   */
+  async _handleAgentAnswer ({ i, c, f, a }, agent, topic) {
     return new Promise((resolve, reject) => {
       const call = `Function call "${c}::${f}()" on agent "${agent}"`
       const timer = setTimeout(() => {
@@ -2185,7 +2284,7 @@ class VrpcClient extends EventEmitter {
         reject(
           new Error(
             `${call} timed out (> ${this._timeout} ms)${this._because(
-              this._whyUnanswered(agent, c, f)
+              this._whyUnanswered(agent, topic)
             )}`
           )
         )
@@ -2194,11 +2293,11 @@ class VrpcClient extends EventEmitter {
         clearTimeout(timer)
         reject(new Error(`${call} lost its answer: ${reason}`))
       }
-      // a protocol-4 agent that answers a declaring call without an error
-      // holds every subscription the call carried
+      // an agent that answers a declaring call without an error took it,
+      // and one of protocol 4 holds every subscription the call carried
       const confirm = () => {
         const info = this._agents[agent]
-        if (info && info.v >= 4) this._confirmSubscriptions(a)
+        this._confirmSubscriptions(a, { held: !!info && info.v >= 4 })
       }
       const forget = this._awaitAnswer(i, { agent, lose }, data => {
         clearTimeout(timer)
@@ -2397,7 +2496,7 @@ class VrpcClient extends EventEmitter {
           const event = typeof args[0] === 'string' ? args[0] : functionName
           // vrpcOn names the event function first
           const isVrpcOn = functionName === 'vrpcOn'
-          const id = await this._onRemoteEvent({
+          const id = this._onRemoteEvent({
             agent,
             className,
             instance,
@@ -2473,6 +2572,9 @@ class VrpcClient extends EventEmitter {
       // default behavior is to not touch
       wrapped.push(x)
     }
+    // the call is on its way with the subscriptions it declares, from here
+    // (in one go with their making above) until _declaring has seen it out
+    for (const sub of this._subscriptionsAmong(wrapped)) sub.asked += 1
     return wrapped
   }
 
@@ -2567,7 +2669,7 @@ class VrpcClient extends EventEmitter {
    * once however often it is declared (the agent keeps it as a set member,
    * too).
    */
-  async _onRemoteEvent ({
+  _onRemoteEvent ({
     agent,
     className,
     instance,
@@ -2603,7 +2705,12 @@ class VrpcClient extends EventEmitter {
       selection,
       callback,
       handler: null,
+      // the call that declares it, once one has left (_declare)
       declaration: null,
+      // the calls on their way that declare it (_declaring)
+      asked: 0,
+      // an agent answered a declaration of it without an error
+      answered: false,
       confirmed: false,
       // its agent went offline: declared again once it is back
       lost: false,
@@ -2709,8 +2816,10 @@ class VrpcClient extends EventEmitter {
   }
 
   /**
-   * Remembers the call that declared a subscription (to declare it again
-   * after a reconnect) and sends the subscriber labels along.
+   * Remembers the call that declares a subscription (to declare it again
+   * after a reconnect) and sends the subscriber labels along. Called as the
+   * request leaves: a subscription with a declaration may be held by its
+   * agent.
    */
   _declare (json, topic) {
     const labels = {}
@@ -2738,15 +2847,57 @@ class VrpcClient extends EventEmitter {
     }
   }
 
-  // marks the subscriptions among a declaring call's arguments as held
-  _confirmSubscriptions (args) {
-    if (!Array.isArray(args)) return
-    for (const arg of args) {
+  // the subscriptions among a call's arguments, each once
+  _subscriptionsAmong (args) {
+    const subs = new Set()
+    for (const arg of Array.isArray(args) ? args : []) {
       const sub =
         typeof arg === 'string' &&
         arg.startsWith('__e__') &&
         this._cachedSubscriptions[arg.slice(5)]
-      if (sub) sub.confirmed = true
+      if (sub) subs.add(sub)
+    }
+    return Array.from(subs)
+  }
+
+  // a declaring call was answered without an error: its subscriptions were
+  // taken, and an agent of protocol 4 holds them
+  _confirmSubscriptions (args, { held }) {
+    for (const sub of this._subscriptionsAmong(args)) {
+      sub.answered = true
+      if (held) sub.confirmed = true
+    }
+  }
+
+  /**
+   * Runs what is left of a call whose arguments (`wrapped`, from
+   * _wrapArguments) may declare subscriptions: `send` waits until the
+   * request can be answered, sends it and answers as the agent does.
+   *
+   * A subscription the call brought does not stay behind when the agent
+   * cannot hold it: an agent that answers a declaring call with an error
+   * keeps nothing of it (EV-7), and a request that never left reached
+   * nobody. Kept is what an earlier answer told the agent took, and what
+   * another call that is still on its way declares as well. A request that
+   * left and got no answer is another matter: the agent may hold what it
+   * declared, so that stays, unconfirmed, and is declared again (CL-6).
+   */
+  async _declaring (wrapped, send) {
+    const subs = this._subscriptionsAmong(wrapped)
+    let refused = false
+    try {
+      return await send()
+    } catch (err) {
+      // the agent's own words (_answeredError), not a missing answer
+      refused = !!err.vrpc
+      throw err
+    } finally {
+      for (const sub of subs) {
+        sub.asked -= 1
+        if (sub.answered || sub.asked > 0) continue
+        if (this._cachedSubscriptions[sub.id.slice(5)] !== sub) continue
+        if (refused || !sub.declaration) this._dropSubscription(sub)
+      }
     }
   }
 
@@ -2818,7 +2969,7 @@ class VrpcClient extends EventEmitter {
       let answered
       try {
         this._mqttPublish(topic, JSON.stringify(json))
-        answered = this._handleAgentAnswer(json, agent)
+        answered = this._handleAgentAnswer(json, agent, topic)
       } catch (err) {
         // the declaration may no longer be sent (see _assertObserves)
         answered = Promise.reject(err)
@@ -2875,9 +3026,20 @@ class VrpcClient extends EventEmitter {
     this.emit('ended', sub.id, end.reason, end.by, info)
   }
 
-  _clearCachedSubscriptions ({ lostAgent, lostInstance, agent, className }) {
+  _clearCachedSubscriptions ({
+    lostAgent,
+    lostClass,
+    lostInstance,
+    agent,
+    className
+  }) {
     const obsolete = Object.values(this._cachedSubscriptions).filter(sub => {
       if (lostAgent !== undefined) return sub.agent === lostAgent
+      // whatever is left on a class that is no longer offered: what was
+      // subscribed on the class itself, or on all its instances
+      if (lostClass !== undefined) {
+        return sub.agent === agent && sub.className === lostClass
+      }
       // Instance ids are unique per agent only: a twin of the same id on
       // another agent (a deployed app next to its builder) keeps its
       // subscriptions when this one goes
@@ -2887,7 +3049,12 @@ class VrpcClient extends EventEmitter {
         sub.className === className
       )
     })
-    const reason = lostAgent !== undefined ? 'agentOffline' : 'instanceGone'
+    const reason =
+      lostAgent !== undefined
+        ? 'agentOffline'
+        : lostClass !== undefined
+          ? 'classGone'
+          : 'instanceGone'
     obsolete.forEach(sub => {
       this._log.debug(`Clearing subscription for obsolete topic: ${sub.id}`)
       this._dropSubscription(sub, { forget: false })
@@ -3003,8 +3170,9 @@ class VrpcClient extends EventEmitter {
 /**
  * Event 'agent'
  *
- * This event is fired whenever an agent is added or removed, or whenever
- * an agent changes its status (switches between online or offline).
+ * This event is fired whenever an agent is added, or whenever an agent
+ * changes its status (switches between online or offline). An agent that
+ * is unregistered is told by 'agentGone'.
  *
  * @event VrpcClient#agent
  * @param {Object} info
@@ -3018,8 +3186,9 @@ class VrpcClient extends EventEmitter {
 /**
  * Event 'class'
  *
- * Emitted whenever a class is added or removed, or when instances
- * or functions of this class have changed.
+ * Emitted whenever a class is added, or when instances or functions of
+ * this class have changed. A class its agent no longer offers is told by
+ * 'classGone'.
  *
  * @event VrpcClient#class
  * @param {Object} info
@@ -3061,6 +3230,40 @@ class VrpcClient extends EventEmitter {
  */
 
 /**
+ * Event 'classGone'
+ *
+ * Emitted when a class is no longer offered: its agent took the class info
+ * back, or was unregistered (then for each of its classes, before
+ * 'agentGone'). The class has left what the client lists. 'instanceGone'
+ * names its instances before, and what the client had subscribed on them
+ * and on the class itself is 'lost'.
+ *
+ * @event VrpcClient#classGone
+ *
+ * @param {Object} info
+ * @param {String} info.domain - Domain name
+ * @param {String} info.agent - Agent name
+ * @param {String} info.className - Class name
+ */
+
+/**
+ * Event 'agentGone'
+ *
+ * Emitted when an agent was unregistered: what the broker retained of it
+ * was cleared, by its own `end({ unregister: true })` or by any client's
+ * `unregisterAgent()`. The agent has left what the client lists, with its
+ * classes ('classGone') and their instances ('instanceGone'). Every
+ * connected client is told, and one that connects later never hears of the
+ * agent. An agent that serves again is told by 'agent', as a new one.
+ *
+ * @event VrpcClient#agentGone
+ *
+ * @param {Object} info
+ * @param {String} info.domain - Domain name
+ * @param {String} info.agent - Agent name
+ */
+
+/**
  * Event 'ended'
  *
  * Emitted when a registration a subscription held ended for a reason the
@@ -3099,16 +3302,16 @@ class VrpcClient extends EventEmitter {
  * Event 'lost'
  *
  * Emitted when a subscription is lost: its agent went offline
- * (`'agentOffline'`), its instance went away (`'instanceGone'`), or a
- * declaration again failed (the error's message). A subscription on an agent
- * of protocol 4 that went offline is declared again once the agent is back
- * ('healed'); every other lost subscription is gone, and declaring it again
- * is the consumer's.
+ * (`'agentOffline'`), its instance went away (`'instanceGone'`), its class
+ * is no longer offered (`'classGone'`), or a declaration again failed (the
+ * error's message). A subscription on an agent of protocol 4 that went
+ * offline is declared again once the agent is back ('healed'); every other
+ * lost subscription is gone, and declaring it again is the consumer's.
  *
  * @event VrpcClient#lost
  *
  * @param {String} id - The subscription id
- * @param {String} reason - `'agentOffline'`, `'instanceGone'` or an error message
+ * @param {String} reason - `'agentOffline'`, `'instanceGone'`, `'classGone'` or an error message
  * @param {Object} info - The subscription (agent, className, instance,
  * functionName, event, callAll)
  */
@@ -3129,11 +3332,11 @@ class VrpcClient extends EventEmitter {
 /**
  * Event 'connect'
  *
- * Emitted on successful (re)connection (i.e. connack rc=0).
+ * Emitted when the broker accepted a connection, the first and every later
+ * one. The client's own subscriptions follow: `connect()` resolves once
+ * they stand. It carries no argument.
  *
  * @event VrpcClient#connect
- * @type {Object}
- * @property {Boolean} sessionPresent - A session from a previous connection is already present
  */
 
 /**
@@ -3147,7 +3350,9 @@ class VrpcClient extends EventEmitter {
 /**
  * Event 'close'
  *
- * Emitted after a disconnection.
+ * Emitted when the connection to the broker closed: it was lost (after
+ * 'offline'), an attempt to connect failed, or the client ended it. The
+ * calls that waited for an answer have been rejected by then.
  *
  * @event VrpcClient#close
  */
@@ -3179,8 +3384,9 @@ class VrpcClient extends EventEmitter {
 /**
  * Event 'end'
  *
- * Emitted when mqtt.Client#end() is called. If a callback was passed to
- * mqtt.Client#end(), this event is emitted once the callback returns.
+ * Emitted once `end()` has ended the connection, to whoever listened when
+ * it was called. It is the client's last event: `end()` removes every
+ * listener.
  *
  * @event VrpcClient#end
  */

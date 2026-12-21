@@ -44,6 +44,9 @@ if (typeof Symbol.asyncDispose !== 'symbol') {
  * first string argument, else the function name); their ids may hold
  * several registrations on one context, as they did before.
  *
+ * `addListener` is `on`, as in Node: one registration, whichever of the two
+ * names a declaration uses. A client gives both one subscription id.
+ *
  * Shared by VrpcAdapter and VrpcBrowserAdapter: both adapters follow the
  * same laws, so they keep them in one place.
  */
@@ -158,6 +161,14 @@ function releaseTwinOf (func) {
   if (/^on[A-Z]/.test(func)) return `off${func.slice(2)}`
   if (/^(monitor|signal)[A-Z]/.test(func)) return `un${func}`
   return null
+}
+
+/**
+ * The function a registration is kept under: `addListener` is Node's other
+ * name for `on`, and a client gives both one subscription id.
+ */
+function keyFunction (func) {
+  return func === 'addListener' ? 'on' : func
 }
 
 function isEventId (arg) {
@@ -284,7 +295,7 @@ class Registrations {
       })
       return { value: sanitize(target[func].apply(target, unwrapped)), ids: [] }
     }
-    const key = `${func}\u0000${canonical(keyArgs)}`
+    const key = `${keyFunction(func)}\u0000${canonical(keyArgs)}`
     // protocol 4: an id names one registration per context - another one
     // under the same id is a client's mistake, never a replacement
     if (json.v >= ID_VERSION) {
@@ -465,7 +476,8 @@ class Registrations {
     if (!regs) return false
     const wanted = canonical(Array.isArray(args) ? args : [args])
     for (const reg of regs.values()) {
-      if (reg.func !== func || canonical(reg.args) !== wanted) continue
+      if (keyFunction(reg.func) !== keyFunction(func)) continue
+      if (canonical(reg.args) !== wanted) continue
       this._ended(reg, { reason: 'ended', by })
       return true
     }
@@ -676,7 +688,7 @@ class Registrations {
   _withdrawByRemover (func, keyArgs, ids, clientId, contextKey) {
     const twins = twinsOf(func)
     const named = new Set(
-      (twins || []).map(twin => `${twin}\u0000${canonical(keyArgs)}`)
+      (twins || []).map(twin => `${keyFunction(twin)}\u0000${canonical(keyArgs)}`)
     )
     for (const id of ids) {
       const held = this._subscriptionsOn(id, contextKey).filter(

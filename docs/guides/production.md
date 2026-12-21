@@ -55,6 +55,13 @@ VRPC acts on it:
   (connection id, and the client's `identity`, if it has one).
 - **An instance goes away:** subscriptions on it are reported `lost` with
   reason `instanceGone`; create it again and subscribe again.
+- **An agent is unregistered, or serves again without a class:** every
+  connected client takes it off its lists at once and says so: `instanceGone`
+  for the instances that went with it, then `classGone` (`{ domain, agent,
+  className }`), and `agentGone` (`{ domain, agent }`) for an agent.
+  Subscriptions on those instances are `lost` with reason `instanceGone`,
+  those on the class itself (a static event function, a `callAll`) with
+  reason `classGone`.
 
 An agent that is itself disconnected when a client's will goes out misses
 it, and a broker that restarts sends no wills at all. So after every
@@ -125,9 +132,11 @@ process.on('SIGTERM', async () => {
 ```
 
 `agent.end({ unregister: true })` takes an agent off the broker for good:
-its retained agent and class info are cleared, and clients forget it. An
+its retained agent and class info are cleared, and clients forget it, those
+that are connected at once (`agentGone`). So does a client's
+`unregisterAgent()` for an agent that is offline. An
 agent that serves again without a class it offered before clears that
-class's info itself, whichever way it ended. A
+class's info itself, whichever way it ended (`classGone`). A
 client's `end()` publishes its presence, so agents clean up after it at
 once.
 

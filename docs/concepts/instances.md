@@ -64,7 +64,9 @@ Shared instances are found by every client. An isolated instance is listed
 nowhere; only the connection that created it finds it.
 
 `client.on('instanceNew', ...)` and `client.on('instanceGone', ...)` tell
-when shared instances come and go.
+when shared instances come and go. When an agent no longer offers a class,
+or is unregistered, its instances go with it: `instanceGone` names them,
+then `classGone` tells of the class and `agentGone` of the agent.
 
 ## Instances the agent creates
 

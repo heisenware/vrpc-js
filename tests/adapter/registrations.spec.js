@@ -817,6 +817,43 @@ for (const [adapterName, Adapter, register] of ADAPTERS) {
         expect(obj.listenerCount('x')).to.equal(0)
       })
 
+      it('takes addListener for on: one registration under either name (#100)', () => {
+        const { instance, obj } = create('Plain')
+        // a client gives on and addListener of one handler one id
+        expect(subscribe(instance, 'on', ['x', id(A, 52)], A).r).to.equal(true)
+        const again = subscribe(instance, 'addListener', ['x', id(A, 52)], A)
+        expect(again.e).to.equal(undefined)
+        expect(again.r).to.equal(true)
+        expect(subscribe(instance, 'addListener', ['y', id(B, 52)], B).r).to.equal(true)
+        expect(subscribe(instance, 'on', ['y', id(B, 52)], B).e).to.equal(undefined)
+        expect(obj.listenerCount('x')).to.equal(1)
+        expect(obj.listenerCount('y')).to.equal(1)
+        const listed = Adapter._registrations.list(instance)
+        expect(listed.map(reg => [reg.function, reg.subscriptions.length])).to.deep.equal([
+          ['on', 1],
+          ['addListener', 1]
+        ])
+        obj.emit('x', 1)
+        obj.emit('y', 2)
+        expect(eventsOn(id(A, 52))).to.deep.equal([[1]])
+        expect(eventsOn(id(B, 52))).to.deep.equal([[2]])
+        // either remover withdraws what either name declared
+        call({ c: instance, f: 'removeListener', a: ['x', id(A, 52)], s: A, v: 4 })
+        call({ c: instance, f: 'off', a: ['y', id(B, 52)], s: B, v: 4 })
+        expect(obj.listenerCount('x')).to.equal(0)
+        expect(obj.listenerCount('y')).to.equal(0)
+        expect(Adapter._registrations.list(instance)).to.deep.equal([])
+      })
+
+      it('ends a registration under either of the two names', () => {
+        const { instance, obj } = create('Plain')
+        subscribe(instance, 'addListener', ['x', id(A, 53)], A)
+        const json = call({ c: instance, f: '__end__', a: ['on', ['x'], 'me'], s: B, v: 4 })
+        expect(json.r).to.equal(true)
+        expect(obj.listenerCount('x')).to.equal(0)
+        expect(noticesOn(id(A, 53))).to.have.length(1)
+      })
+
       it('treats a class\'s own on as an event function: its return decides', () => {
         const wrapping = create('Wrapping')
         subscribe(wrapping.instance, 'on', ['x', id(A, 51)], A)

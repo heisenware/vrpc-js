@@ -69,17 +69,28 @@ parser.add_argument(
 
 const args = parser.parse_args()
 
-// Load the adapter
+// Find the adapter: the file as it was given, read from the working
+// directory unless its path is absolute
+let file
 try {
-  require(path.join(process.cwd(), args.file))
+  file = require.resolve(path.resolve(args.file))
 } catch (err) {
-  console.error('Could not find \'adapter.js\' file')
+  console.error(`Could not find '${args.file}' file`)
+  process.exit(1)
+}
+
+// Load it. Whatever fails from here on is the adapter's own: a syntax
+// error, an exception while it registers, a module it requires
+try {
+  require(file)
+} catch (err) {
+  console.error(err)
   process.exit(1)
 }
 
 // Start the agent
-const { domain, agent, broker, token } = args
-const vrpcAgent = new VrpcAgent({ domain, agent, broker, token })
+const { domain, agent, broker, token, version } = args
+const vrpcAgent = new VrpcAgent({ domain, agent, broker, token, version })
 
 vrpcAgent.serve().catch(err => {
   console.error(`Error happened on agent: ${err.message}`)

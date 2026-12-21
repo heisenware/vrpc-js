@@ -12,7 +12,9 @@ send and receive.
 From 3.20.0 the message goes on, after a colon, with what the client can
 tell from the agents' announcements: that the agent is offline or unknown,
 that the class lists no such static function (and which it lists), that the
-function is a member function, or that the agent lists no such instance.
+function is a member function, that the class does not offer what was asked
+of it (a `create`, a `delete` or a `callAll` its registration left out), or
+that the agent lists no such instance.
 Without such an ending the request was sent to an agent that should have
 answered.
 
@@ -106,7 +108,7 @@ moment later. Create them again after a reconnect (`client.on('connect',
 | --- | --- |
 | The function is not recognized as an event function, so the handler was sent as a one-shot callback | name it `on<Name>`, declare `@returns {Registration}` (and use `requiresSchema: true` on the client), or call it through `proxy.vrpcOn(...)`. See [Writing event functions](event-functions.md). |
 | The subscription ended or was lost | listen to the client's `ended` and `lost` events. |
-| The subscription was refused | the subscribing call rejected: a client older than 3.6 against an agent of 3.15, or one subscription id reused with other arguments. |
+| The subscription was refused | the subscribing call rejected, and nothing is kept of it: the event function threw, a client older than 3.6 met an agent of 3.15, or one subscription id was reused with other arguments. Call it again once the cause is gone. |
 | The class calls the handler before returning, to greet | that greets the first subscriber only: move it into `greet`. |
 
 ## A new subscriber does not get the current value

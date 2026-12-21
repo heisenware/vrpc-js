@@ -338,7 +338,7 @@ Until a refused request topic is granted (TR-7), requests to it are lost.
   it offers on both `__classInfo__` (with `meta`) and `__classInfoConcise__`
   (without): once it serves (AG-1), after it created a new shared instance,
   after it deleted a shared instance, and after what the class offers
-  changed (AG-13). One class info MAY stand for several such changes: it
+  changed (AG-16). One class info MAY stand for several such changes: it
   says what is, not what happened.
 - **AG-8.** `instances` MUST list every shared instance of the class and no
   isolated one.
@@ -352,7 +352,7 @@ Until a refused request topic is granted (TR-7), requests to it are lost.
   routed live comes from a running agent. Two agents serving under one name
   clear each other's classes.
 
-- **AG-13.** An agent MAY offer, while it serves, a class it did not offer
+- **AG-16.** An agent MAY offer, while it serves, a class it did not offer
   when it connected, and MAY change the functions a class offers. It MUST
   subscribe the request topics this adds (AG-2) and wait for the broker's
   answer before it publishes the class info (as in AG-1), SHOULD
@@ -393,6 +393,17 @@ agent serves: its class info is cleared by AG-5 or AG-12.
 - **CL-3.** A client SHOULD subscribe the agent info and the class info of
   the agents it uses, retained messages included, to learn which agents
   serve, what they offer, and which protocol version they speak.
+- **CL-13.** A zero-length message on an info topic takes the info back
+  (TR-4): an agent that unregisters sends it (AG-5), an agent that no longer
+  offers a class (AG-12), and whoever clears what an agent left behind. A
+  broker routes it to every subscriber, so a client that reads these infos
+  MUST take it for the removal it is. On an agent info topic the agent is
+  gone: the client MUST forget it with all its classes. On a class info
+  topic the class is gone: the client MUST forget it, MUST treat its
+  instances as it treats those a class info no longer lists, and its
+  subscriptions on them and on the class itself as lost (CL-9). It SHOULD
+  let its consumer know of both. A client that connects afterwards hears
+  nothing of what was cleared: both then see the same.
 
 A broker that confines each client to topics under its own MQTT client id,
 three and four levels deep, keeps every answer, event and presence message of
@@ -401,7 +412,11 @@ secret keeps a connection id from being guessed.
 
 *In vrpc-js:* a client subscribes `<domain>/+/__agentInfo__` and
 `<domain>/+/+/__classInfoConcise__` (`__classInfo__` with
-`requiresSchema`), narrowed to one agent when it is given one.
+`requiresSchema`), narrowed to one agent when it is given one. It emits
+`classGone` for a class info that was taken back, after `instanceGone` for
+the instances it listed, and `agentGone` for an agent info, after the same
+for each of the agent's classes. Clients before 3.22.0 ignored a
+zero-length message and kept what it took back until they connected anew.
 
 ### 8.2 Presence
 
@@ -766,7 +781,11 @@ functions - loses events (EV-6).
 *In vrpc-js:* a client numbers its subscriptions, `__e__<connectionId>/s<n>`,
 and keeps a subscription's number while the callback lives: declared again
 after a loss, a subscription keeps its id; declared anew after a withdrawal
-or an end, it gets a new one.
+or an end, it gets a new one. `addListener` is `on` to both sides, as it is
+in Node: a client gives the two one subscription id, and an agent keeps one
+registration for them, so declaring under the one name what is held under
+the other changes nothing (EV-5). Agents before 3.22.0 kept the two apart
+and refused the second (EV-6).
 
 ### 12.3 Declaring
 
@@ -919,7 +938,7 @@ end that reached one instance can withdraw it there alone.
     being its error message;
   - a request `__end__` ends it (section 12.9). `reason` is `"ended"`, `by`
     is what the request said;
-  - the agent no longer offers its function (AG-13). `reason` is
+  - the agent no longer offers its function (AG-16). `reason` is
     `"no longer offered"`, `by` is `"agent"`.
 
 No ended notice is sent for a withdrawal (the subscriber asked for it), for
@@ -965,6 +984,11 @@ pass it to the subscription's handler.
 - **CL-6.** A client SHOULD declare its subscriptions again after its own
   reconnect, towards agents of version 4: an agent that saw the connection
   go has withdrawn them (AG-11), and one that did not changes nothing (EV-5).
+  A subscription whose declaration was answered with an error is none of
+  them, unless an earlier answer told that the agent holds it: the agent
+  kept nothing of that declaration (EV-7), and the client MUST NOT keep it
+  either. One whose declaration got no answer may be held, and is declared
+  again.
 - **CL-7.** A client MAY label its subscriptions: a declaration's `l` maps
   subscription ids to labels (any JSON value), which the agent keeps and
   lists (EV-19). The latest declaration's label counts.
@@ -987,8 +1011,9 @@ subscription again restores it.
 
 - **CL-9.** A client MUST treat its subscriptions on an agent whose agent
   info says `offline` as lost, and its subscriptions on an instance that its
-  class info no longer lists (or that the client deleted) as lost, and
-  SHOULD let its consumer know.
+  class info no longer lists (or that the client deleted) as lost, as well
+  as every subscription on a class whose class info was taken back (CL-13),
+  and SHOULD let its consumer know.
 - **CL-10.** A client SHOULD heal the loss of an agent of version 4: keep
   the lost subscriptions with their ids (EV-2) and declare them again once
   the agent serves again. An agent that still holds them changes nothing
@@ -1012,10 +1037,10 @@ registrations when it comes back: the subscriptions declared again join
 them (EV-5), and the withdrawals sent then release what nobody wants any
 more (CL-11).
 
-*In vrpc-js:* the client emits `lost` (id, reason `agentOffline` or
-`instanceGone`, info) and, once a lost subscription of an agent of version
-4 is declared again, `healed` (id, info). `getSubscriptions()` reports
-`lost` and `confirmed` per subscription.
+*In vrpc-js:* the client emits `lost` (id, reason `agentOffline`,
+`instanceGone` or `classGone`, info) and, once a lost subscription of an
+agent of version 4 is declared again, `healed` (id, info).
+`getSubscriptions()` reports `lost` and `confirmed` per subscription.
 
 ### 12.13 The registration object
 
@@ -1055,8 +1080,8 @@ an agent's version from its agent info (AG-6).
 
 | Version | Implementations |
 | --- | --- |
-| 4 | vrpc-js from 3.15.0, agent and client |
-| 3 | vrpc-js 3.x before 3.15.0; vrpc-hpp and vrpc-py at the time of writing |
+| 4 | vrpc-js from 3.15.0 (agent and client), vrpc-hpp from 3.2.0 (agent), vrpc-py from 3.1.0 (agent and client) |
+| 3 | vrpc-js 3.x before 3.15.0, vrpc-hpp before 3.2.0, vrpc-py before 3.1.0 |
 
 - **VER-1.** An agent of version 4 MUST serve clients of version 3. Towards
   requests whose `v` is below 4 it:

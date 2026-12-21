@@ -101,13 +101,16 @@ Sections [8](protocol.md#8-clients-connection-and-presence),
    every time, and nothing else below the connection id: no topic of a
    single subscription, which some brokers would deliver twice.
 2. Subscribe agent info and class info (CL-3); read each agent's protocol
-   version (AG-6) to know which rules of section 13 apply.
+   version (AG-6) to know which rules of section 13 apply. Take a
+   zero-length message on either topic for the removal it is (CL-13): the
+   agent, or the class, is gone.
 3. Give every request its own correlation id (MSG-4); treat a `__p__` answer
    as pending (CALL-7); accept errors as objects and as strings (MSG-7).
 4. Derive subscription ids from everything that tells subscriptions apart
    (EV-2), keep them across losses, declare again after your own reconnect
    (CL-6) and after an agent's loss (CL-10), and deliver withdrawals that
-   could not be sent (CL-11).
+   could not be sent (CL-11). Keep nothing of a declaration the agent
+   answered with an error (CL-6).
 5. Name your `clientId` in `p` of every request, and answer an agent's
    probe with your presence `online` on your own `__clientInfo__` (CL-12).
    One answer may serve several probes, if it follows them all.

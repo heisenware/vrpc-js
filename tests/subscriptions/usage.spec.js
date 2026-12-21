@@ -36,6 +36,17 @@ class Kiln {
   }
 }
 
+// offered in part: its static function, and so no fan-out (section 16.5)
+class Oven {
+  bake (celsius) {
+    return celsius
+  }
+
+  static rated () {
+    return 250
+  }
+}
+
 VrpcAdapter.register(Kiln)
 
 describe('what a caller gets wrong is said', function () {
@@ -64,6 +75,8 @@ describe('what a caller gets wrong is said', function () {
 
   before(async () => {
     warnings = []
+    // here, not as the file loads: a message lists the first classes only
+    VrpcAdapter.register(Oven, { include: ['rated'] })
     broker = await new RoutingBroker().start()
     agent = new VrpcAgent({ domain: DOMAIN, agent: 'a1', broker: broker.url, log: log() })
     await agent.serve()
@@ -243,6 +256,49 @@ describe('what a caller gets wrong is said', function () {
         err.message,
         'Function call "k2::heat()" on agent "a1" timed out (> 300 ms): agent "a1" lists no instance "k2" - it was deleted, or never existed'
       )
+    })
+
+    // A request is explained by the topic it went to. A callAll goes to
+    // __callAll__ (or __callMatching__) of its class and only names a member
+    // function: judged by that name, a lost answer was blamed on the caller
+    // - '"heat" is a member function of class "Kiln" - call it on an
+    // instance' -, and a class without the fan-out got no reason at all (#102)
+    it('makes up no reason for a callAll whose answer was lost', async () => {
+      const nobody = `${DOMAIN}/nobody/0123456789abcdef`
+      for (const [special, instances] of [['__callAll__', undefined], ['__callMatching__', 'k*']]) {
+        broker.rewrite = (topic, json) =>
+          topic.endsWith(`/${special}`) ? { ...json, s: nobody } : json
+        const err = await failure(() =>
+          client.callAll({ agent: 'a1', className: 'Kiln', functionName: 'heat', args: [1], instances })
+        )
+        broker.rewrite = null
+        assert.lengthOf(broker.publishedOn(`${DOMAIN}/a1/Kiln/__static__/${special}`), 1, special)
+        assert.strictEqual(
+          err.message,
+          'Function call "Kiln::heat()" on agent "a1" timed out (> 300 ms)',
+          special
+        )
+      }
+    })
+
+    it('says of a callAll on a class without it that the class does not offer it', async () => {
+      // whatever function it names: one the class has, or none
+      for (const functionName of ['rated', 'bake', 'nothing']) {
+        const err = await failure(() => client.callAll({ agent: 'a1', className: 'Oven', functionName }))
+        assert.strictEqual(
+          err.message,
+          `Function call "Oven::${functionName}()" on agent "a1" timed out (> 300 ms): class "Oven" of agent "a1" does not offer __callAll__: its class info does not list it`
+        )
+      }
+    })
+
+    it('gives no reason, and does not throw, where it was not told the topic', async () => {
+      // an internal call, made by a consumer's tests: without the topic a
+      // request went to there is nothing to judge a missing answer by
+      const err = await failure(() =>
+        client._handleAgentAnswer({ i: 'no-topic-1', c: 'Kiln', f: 'rated', a: [] }, 'a1')
+      )
+      assert.strictEqual(err.message, 'Function call "Kiln::rated()" on agent "a1" timed out (> 300 ms)')
     })
 
     it('says of an instance that was not found that its agent is offline', async () => {

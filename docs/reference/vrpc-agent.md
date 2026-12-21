@@ -161,15 +161,11 @@ await agent.batch(async () => {
 ### "connect"
 Event 'connect'
 
-Emitted on successful (re)connection (i.e. connack rc=0).
+Emitted once the agent serves after it connected, the first time and
+every later one: its request topics are subscribed and its info is
+announced. It carries no argument.
 
 **Kind**: event emitted by [<code>VrpcAgent</code>](#VrpcAgent)  
-**Properties**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| sessionPresent | <code>Boolean</code> | A session from a previous connection is already present |
-
 
 * * *
 
